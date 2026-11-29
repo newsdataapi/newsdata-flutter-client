@@ -263,6 +263,43 @@ void main() {
       expect(art.marketId, isEmpty);
     });
 
+    test('Article keeps fetched_at, ai_summary, duplicate and coin', () async {
+      final mock = MockClient((_) async => jsonResponse(
+            200,
+            successBody(
+              '[{"article_id":"c1","fetched_at":"2026-11-29 10:15:00",'
+              '"ai_summary":"A short summary.","duplicate":true,'
+              '"coin":["btc","eth"]}]',
+            ),
+          ));
+      final client = NewsDataApiClient(apiKey: 'key', httpClient: mock);
+
+      final art = (await client.crypto(q: 'x')).articles.first;
+      expect(art.fetchedAt, '2026-11-29 10:15:00');
+      expect(art.aiSummary, 'A short summary.');
+      expect(art.duplicate, isTrue);
+      expect(art.coin, ['btc', 'eth']);
+    });
+
+    test('Article fetchedAt, aiSummary, duplicate and coin follow the others',
+        () async {
+      final mock = MockClient((_) async => jsonResponse(
+            200,
+            successBody('[{"article_id":"a1"},'
+                '{"article_id":"a2","duplicate":false,"coin":"btc"}]'),
+          ));
+      final client = NewsDataApiClient(apiKey: 'key', httpClient: mock);
+
+      final arts = (await client.crypto(q: 'x')).articles;
+      expect(arts[0].fetchedAt, isNull);
+      expect(arts[0].aiSummary, isNull);
+      expect(arts[0].duplicate, isNull);
+      expect(arts[0].coin, isEmpty);
+      expect(arts[1].duplicate, isFalse);
+      expect(arts[1].coin, ['btc'],
+          reason: 'a plain string becomes a one-item list');
+    });
+
     test('count returns aggregate map when present', () async {
       final mock = MockClient((_) async => jsonResponse(
             200,

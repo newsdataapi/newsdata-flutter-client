@@ -3,8 +3,7 @@
 //
 // Parameter names are lowercase here; user-supplied keys are lowercased before
 // validation (the API is case-insensitive, so `qInTitle` and `qintitle` are
-// equivalent). The sets mirror the server-side filter mapping and the official
-// Python/PHP/Node/Go clients.
+// equivalent). The sets mirror the server-side filter mapping.
 
 /// Endpoint identifiers — pass these as the `endpoint:` argument to
 /// `scrollAll` and `paginate`.
@@ -579,8 +578,9 @@ const Map<String, Set<String>> filters = {
 
   // Real-time query registration. The real-time service is v2 only, so these
   // are the v2 filter names. No date or paging filters apply — a registered
-  // query matches news as it is published. `news_type` is set by
-  // websocketRegister, not by the caller.
+  // query matches news as it is published. `news_type` is not accepted from
+  // the caller: websocketRegister adds it after validation (so it also works
+  // with rawQuery).
   'websocket_register': {
     'q',
     'q_in_title',
@@ -607,7 +607,6 @@ const Map<String, Set<String>> filters = {
     'creator',
     'datatype',
     'exclude_field',
-    'news_type',
   },
   'websocket_fetch': <String>{},
   'websocket_delete': {'registration_id'},

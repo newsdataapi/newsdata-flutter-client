@@ -31,6 +31,9 @@ class FakeChannel implements WebSocketChannel {
   @override
   String? closeReason;
 
+  /// Whether the client closed this connection itself.
+  bool closedByClient = false;
+
   /// Drive the script as soon as the fake exists — the client awaits `ready`
   /// before it subscribes, so waiting for `.stream` would deadlock. Events
   /// sent before the subscription are buffered by the controller.
@@ -53,8 +56,10 @@ class FakeChannel implements WebSocketChannel {
     _controller.close();
   }
 
-  /// Deliver one frame.
-  void send(String payload) => _controller.add(payload);
+  /// Deliver one frame; ignored once the connection is closed.
+  void send(String payload) {
+    if (!_controller.isClosed) _controller.add(payload);
+  }
 
   /// Drop the connection with a close code.
   void drop(int code, [String reason = '']) {
@@ -79,6 +84,7 @@ class _FakeSink implements WebSocketSink {
 
   @override
   Future<void> close([int? closeCode, String? closeReason]) async {
+    channel.closedByClient = true;
     if (!channel._controller.isClosed) await channel._controller.close();
   }
 
@@ -200,9 +206,12 @@ void main() {
 
     test('a handshake rejected with 401 is permanent', () async {
       final f = fakeConnector((c) {
-        c.rejectHandshake(
-          WebSocketChannelException('WebSocketException: status 401'),
-        );
+        // What the Dart VM reports when the upgrade is answered with 401.
+        c.rejectHandshake(WebSocketChannelException(
+          "WebSocketException: Connection to 'https://ws.newsdata.io/"
+          "?apikey=key&registration_id=reg-1#' was not upgraded to "
+          'websocket, HTTP status code: 401',
+        ));
       });
       final ws = NewsDataApiWebSocket(
         clientWith(),

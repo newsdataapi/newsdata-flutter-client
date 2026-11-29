@@ -145,10 +145,22 @@ class NewsdataNetworkException extends NewsdataException {
 
 /// A real-time WebSocket stream failure (see `NewsDataApiWebSocket`).
 class NewsdataWebSocketException extends NewsdataException {
-  NewsdataWebSocketException(super.message, {this.cause});
+  NewsdataWebSocketException(
+    super.message, {
+    this.cause,
+    this.code,
+    this.responseBody,
+  });
 
   /// The underlying error, when available.
   final Object? cause;
+
+  /// The server's error code for a refused connection (for example
+  /// `Unauthorized`), when known.
+  final String? code;
+
+  /// The error response the server sent before closing, when there was one.
+  final Map<String, dynamic>? responseBody;
 
   @override
   String toString() => cause != null
@@ -160,7 +172,12 @@ class NewsdataWebSocketException extends NewsdataException {
 /// WebSocket entitlement, unknown `registration_id`, device limit reached, or
 /// exhausted quota. Never retried, regardless of the `reconnect` setting.
 class NewsdataWebSocketAuthException extends NewsdataWebSocketException {
-  NewsdataWebSocketAuthException(super.message, {super.cause});
+  NewsdataWebSocketAuthException(
+    super.message, {
+    super.cause,
+    super.code,
+    super.responseBody,
+  });
 
   @override
   String toString() => 'NewsdataWebSocketAuthException: $message';

@@ -1,5 +1,43 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: the API key no longer appears in error messages, their `cause` or
+  log lines (a network error or a failed WebSocket handshake used to carry
+  the request URL with the key). `redactApiKey` now also cleans free text.
+- Fixed: a refused real-time connection no longer emits the server's error
+  response as news. A 1008 close throws `NewsdataWebSocketAuthException`
+  with the server's explanation as `message`, its error code as `code` and
+  the response as `responseBody` (both new on `NewsdataWebSocketException`).
+- Fixed: with `reconnect: false`, a close other than 1000 / 1001 (such as
+  1011, 1012 or 1013) throws `NewsdataWebSocketException` instead of ending
+  the stream as if it were normal.
+- Fixed: the reconnect delay keeps growing while the server refuses the
+  connection; it resets only after a connection it accepts.
+- Fixed: cancelling a stream's subscription closes its connection and ends
+  any reconnect wait at once, even while no news arrives. Each `stream()`
+  call keeps its own connection, so two streams on one object no longer
+  close each other; `close()` ends all of them. Responses that arrive while
+  the subscription is paused are buffered.
+- Fixed: a handshake that times out is closed instead of being left open, and
+  a handshake failure counts as a refusal only when the platform reports HTTP
+  401 or 403 (no longer when "401" appears anywhere in the URL).
+- Fixed: on a 429, a `Retry-After` longer than `retryBackoffMax` throws
+  `NewsdataRateLimitException` at once with `retryAfter` set; a shorter one
+  is waited plus one second.
+- Fixed: the request timeout covers reading the response body too.
+- Fixed: response bodies are decoded as UTF-8 (older `package:http` versions,
+  as resolved on Dart 3.2, decoded them as latin1).
+- `websocketRegister(rawQuery: ...)` works; `news_type` is added after
+  validation and is no longer accepted from the caller.
+- `count`, `cryptoCount` and `marketCount` take `fromDate` / `toDate` as
+  optional, so the dates can come from a `rawQuery` instead (one of the two
+  is still required). `scrollAll` and `paginate` take a `rawQuery`.
+- Documentation fixes; the README shows how to send keepalive pings on native
+  platforms.
+- Fixed: v1 `Article` now carries `fetchedAt`, `aiSummary`, `duplicate` and,
+  on crypto articles, `coin`; the API sends them, but they were dropped.
+
 ## 0.3.0
 
 - Added `ArticleV2` and `response.articlesV2` for v2's article layout, which
@@ -62,8 +100,8 @@
 ## 0.1.0
 
 - **Breaking:** the market `symbol` filter was renamed to `marketId`
-  (`market_id` on the wire) and the old name removed, matching the Python
-  client. `Article` models both `symbol` and `marketId`.
+  (`market_id` on the wire) and the old name removed. `Article` models both
+  `symbol` and `marketId`.
 - Documentation: OpenAPI 3.1 spec link, brand logo, and package-registry
   names in the related-libraries footer.
 

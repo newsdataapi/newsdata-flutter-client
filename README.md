@@ -7,7 +7,7 @@
 [![pub.dev](https://img.shields.io/pub/v/newsdataapi.svg?logo=dart&color=0175c2)](https://pub.dev/packages/newsdataapi)
 [![pub.dev points](https://img.shields.io/pub/points/newsdataapi?logo=dart)](https://pub.dev/packages/newsdataapi/score)
 [![CI](https://img.shields.io/github/actions/workflow/status/newsdataapi/newsdata-flutter-client/ci.yml?branch=main&logo=github&label=CI)](https://github.com/newsdataapi/newsdata-flutter-client/actions/workflows/ci.yml)
-[![Dart SDK](https://img.shields.io/badge/dart-%3E%3D3.0-0175c2?logo=dart)](https://dart.dev)
+[![Dart SDK](https://img.shields.io/badge/dart-%3E%3D3.2-0175c2?logo=dart)](https://dart.dev)
 [![License](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 [![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-85EA2D)](https://newsdata.io/openapi.json)
 
@@ -15,12 +15,13 @@
 
 Official Dart/Flutter client for the [Newsdata.io](https://newsdata.io) News
 API. Pure Dart — works in Flutter (iOS, Android, Web, Desktop) **and** standalone
-Dart (CLI, server, AngularDart). Typed named-parameter methods for all eight
-endpoints with client-side validation, retries with exponential backoff,
-`Stream`-based pagination, and a typed exception hierarchy.
+Dart (CLI, server, AngularDart). Typed named-parameter methods for every
+endpoint of API v1 and v2 and the real-time service, with client-side
+validation, retries with exponential backoff, `Stream`-based pagination, and a
+typed exception hierarchy.
 
-Zero Flutter dependencies; only runtime deps are `package:http` and
-`package:meta`.
+Zero Flutter dependencies; the runtime dependencies are `package:http`,
+`package:meta` and `package:web_socket_channel` (real-time streaming).
 
 ## Installation
 
@@ -139,7 +140,8 @@ for (final a in resp.articlesV2) {
 | `imageUrl`, `videoUrl` | `media.imageUrl`, `media.videoUrl` |
 | `sentiment`, `sentimentStats` | `ai.sentiment.label`, `ai.sentiment.score` |
 | `aiTag`, `aiRegion`, `aiOrg` | `ai.tag`, `ai.region`, `ai.organization` |
-| — | `ai.summary`, `fetchedAt`, `duplicate`, `coin`, `marketId` |
+| `aiSummary` | `ai.summary` |
+| `fetchedAt`, `duplicate`, `coin`, `marketId` | `fetchedAt`, `duplicate`, `coin`, `marketId` |
 
 The `source`, `media` and `ai` groups are never null — a group the API did not
 send has null fields and empty lists — so `a.source.name` needs no null check
@@ -162,16 +164,17 @@ data.
 | `client.sources(...)` | `/1/sources` | Available sources (single page) |
 | `client.crypto(...)` | `/1/crypto` | Cryptocurrency news |
 | `client.market(...)` | `/1/market` | Market / financial news |
-| `client.count({required fromDate, required toDate, ...})` | `/1/count` | Aggregate counts |
-| `client.cryptoCount({required fromDate, required toDate, ...})` | `/1/crypto/count` | Aggregate crypto counts |
-| `client.marketCount({required fromDate, required toDate, ...})` | `/1/market/count` | Aggregate market counts |
+| `client.count({fromDate, toDate, ...})` | `/1/count` | Aggregate counts |
+| `client.cryptoCount({fromDate, toDate, ...})` | `/1/crypto/count` | Aggregate crypto counts |
+| `client.marketCount({fromDate, toDate, ...})` | `/1/market/count` | Aggregate market counts |
 
 The real-time service is v2 only — there are no v1 WebSocket methods.
 
 Every endpoint method has **typed named parameters** for every accepted field —
 the Dart compiler enforces that only valid parameters for that endpoint
-compile. The count endpoints' `fromDate` / `toDate` are `required`, so
-forgetting them is a compile error, not a runtime one.
+compile. The v1 count methods need `fromDate` and `toDate`, or a `rawQuery`
+that carries them; without either they throw `NewsdataValidationException`
+before any request.
 
 Multi-value params accept `List<String>` (sent comma-joined). Booleans become
 `1`/`0`. Names like `qInTitle`/`fromDate` are camelCase Dart-side — the SDK
@@ -201,7 +204,9 @@ await for (final page in client.paginate(
 ```
 
 `paginate` returns a `Stream`, so you can use everything Dart streams give
-you — `take`, `where`, `transform`, cancellation via `await for` break.
+you — `take`, `where`, `transform`, cancellation via `await for` break. Both
+helpers take the filters as `params` or as a `rawQuery` (validated once; later
+pages only add the cursor).
 
 ## Raw query
 
@@ -210,7 +215,14 @@ await client.latest(rawQuery: 'q=bitcoin&country=us&language=en');
 ```
 
 `rawQuery` is mutually exclusive with every other parameter and is parsed and
-validated against the endpoint's allowed keys before the request leaves.
+validated against the endpoint's allowed keys before the request leaves. It
+works with every endpoint method, `scrollAll`, `paginate` and
+`websocketRegister`. For the v1 count methods it must carry `from_date` and
+`to_date` itself:
+
+```dart
+await client.count(rawQuery: 'from_date=2024-01-01&to_date=2024-01-31&q=election');
+```
 
 ## Client-side validation
 
@@ -219,12 +231,13 @@ A `NewsdataValidationException` is thrown — before any HTTP request — when:
 - a parameter is not accepted by that endpoint;
 - mutually-exclusive parameters are set together — `q`/`qInTitle`/`qInMeta`,
   `country`/`excludeCountry`, `category`/`excludeCategory`,
-  `language`/`excludeLanguage`, `domain`/`domainUrl`/`excludeDomain`;
+  `language`/`excludeLanguage`,
+  `domain`/`domainUrl`/`excludeDomain`/`excludeDomainUrl` (v1), and
+  `sourceUrl`/`excludeSourceUrl` (v2);
 - `size` is outside 1–50;
-- `sentimentScore` is set without `sentiment`.
-
-Plus the count endpoints' `fromDate`/`toDate` are `required` at the type
-level — no runtime check needed.
+- `sentimentScore` is set without `sentiment`;
+- a v1 count method gets neither both `fromDate` and `toDate` nor a
+  `rawQuery` that carries `from_date` and `to_date`.
 
 ## Real-time news (WebSocket)
 
@@ -266,21 +279,27 @@ await for (final response in ws.stream(registrationId)) {
 ```
 
 Break out of the loop, cancel the subscription, or call `ws.close()` to stop;
-the connection is closed either way.
+the connection is closed at once either way, even while no news arrives. Each
+`stream()` call has its own connection; `ws.close()` ends all of them.
 
 Transient drops (network errors, server restarts, abnormal closes) are
-reconnected automatically with a capped exponential backoff. Pass
-`reconnect: false` to stop on the first disconnect instead. A permanent
-rejection — bad API key or unknown
-`registration_id`, exhausted API credits, or too many simultaneous devices — throws
-`NewsdataWebSocketAuthException` and is **not** retried.
+reconnected automatically with a capped exponential backoff, which resets once
+the server accepts a connection. Pass `reconnect: false` to stop on the first
+disconnect instead: any close other than a normal one (1000, 1001) then throws
+`NewsdataWebSocketException`. A permanent rejection — bad API key or unknown
+`registration_id`, exhausted API credits, or too many simultaneous devices —
+throws `NewsdataWebSocketAuthException` and is **not** retried.
 
-The server always accepts the handshake and then closes with code **1008** when
-the connection is refused, carrying one of three reasons: `invalid credentials
-or registration not found`, `api limit reached`, or `device limit reached` (more
-than 5 devices on one `registration_id`). Every other close code — including
-`1013` (`send timeout`, meaning the client read too slowly) — is transient and
-reconnects.
+When it refuses a connection, the server accepts the handshake, sends one error
+response — `{"status":"error","results":{"message":"…","code":"…"}}` — and
+closes. That response is never emitted as news: it becomes the exception, whose
+`message` is the server's explanation, `code` its error code and `responseBody`
+the response itself. Close code **1008** is permanent; its reason is the bare
+code: `Unauthorized` or `InvalidRequest` (bad key or unknown
+`registration_id`), `ApiLimitExceeded` or `ApiKeyLimitExceeded` (credits used
+up), `DeviceLimitExceeded` (more than 5 devices on one `registration_id`).
+Every other close code — `1011` (server error) and `1013` (the client read too
+slowly) included — is transient and reconnects.
 
 **Each delivered article consumes 1 API credit per connected device.**
 
@@ -313,6 +332,22 @@ final ws = NewsDataApiWebSocket(
 
 Streaming uses [`web_socket_channel`](https://pub.dev/packages/web_socket_channel),
 so it works on native **and** web targets.
+
+To send keepalive pings on native platforms (not the web), pass a connector
+that sets them. A peer that stops answering is then closed and, with
+`reconnect` on, reconnected:
+
+```dart
+import 'package:web_socket_channel/io.dart';
+
+final ws = NewsDataApiWebSocket(
+  client,
+  connect: (uri) => IOWebSocketChannel.connect(
+    uri,
+    pingInterval: const Duration(seconds: 30),
+  ),
+);
+```
 
 ## Error handling
 
@@ -348,7 +383,7 @@ NewsdataException                       (catch-all base)
 │   │    real-time registration slots, not credits)
 │   └── NewsdataServerException         (5xx)
 ├── NewsdataNetworkException            (.cause)
-└── NewsdataWebSocketException          (.cause — real-time stream)
+└── NewsdataWebSocketException          (.cause, .code, .responseBody — real-time stream)
     └── NewsdataWebSocketAuthException  (policy-violation close 1008)
 ```
 
@@ -364,7 +399,7 @@ final client = NewsDataApiClient(
   paginationDelay: const Duration(seconds: 1),
   includeHeaders: true,                          // attach response headers
   httpClient: myCustomClient,                    // proxies, mTLS, etc.
-  logger: (level, msg) => print('[$level] $msg'),// API key is redacted in URLs
+  logger: (level, msg) => print('[$level] $msg'),// the API key is redacted
 );
 ```
 
@@ -374,9 +409,13 @@ SDK uses it transparently. The SDK does not close the injected client (the
 caller owns it); it does close a client it created itself when `client.close()`
 is called.
 
-Retries cover network errors, HTTP 429, and 5xx responses. 429 honors the
-`Retry-After` header (integer seconds or HTTP-date); otherwise backoff is
-exponential. Auth and other 4xx errors are never retried.
+Retries cover network errors, HTTP 429, and 5xx responses. A 429 waits for
+its `Retry-After` (integer seconds or HTTP-date) plus one second; without the
+header, backoff is exponential. When `Retry-After` is longer than
+`retryBackoffMax`, the call throws `NewsdataRateLimitException` at once with
+`retryAfter` set, leaving the wait to you. Auth and other 4xx errors are never
+retried. `timeout` covers the whole request, the response body included. The
+API key is redacted from every error message, `cause` and log line.
 
 A 429 that waiting cannot fix is never retried.
 `NewsdataApiLimitExceededException` means the account's whole credit pool is
@@ -406,7 +445,7 @@ or Kotlin to compile.
 dart pub get
 dart analyze --fatal-infos
 dart format --output=none --set-exit-if-changed lib test example
-dart test                                       # 34 tests; no network needed
+dart test                                       # no network needed
 ```
 
 The test suite uses `package:http/testing`'s `MockClient` to mock the API

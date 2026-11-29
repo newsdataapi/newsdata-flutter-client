@@ -105,6 +105,9 @@ class NewsdataResponse {
 /// One news article from API v1. Field names use camelCase; JSON tags use the
 /// API's snake_case.
 ///
+/// The crypto endpoint fills [coin]; the market endpoint fills [symbol] and
+/// [marketId].
+///
 /// v2 renamed and regrouped these fields; see [ArticleV2].
 class Article {
   Article({
@@ -135,6 +138,10 @@ class Article {
     this.dataType,
     this.symbol = const [],
     this.marketId = const [],
+    this.fetchedAt,
+    this.aiSummary,
+    this.duplicate,
+    this.coin = const [],
   });
 
   factory Article.fromJson(Map<String, dynamic> json) => Article(
@@ -167,6 +174,10 @@ class Article {
         dataType: json['datatype'] as String?,
         symbol: _stringList(json['symbol']),
         marketId: _stringList(json['market_id']),
+        fetchedAt: json['fetched_at'] as String?,
+        aiSummary: json['ai_summary'] as String?,
+        duplicate: json['duplicate'] as bool?,
+        coin: _stringList(json['coin']),
       );
 
   final String articleId;
@@ -196,6 +207,18 @@ class Article {
   final String? dataType;
   final List<String> symbol;
   final List<String> marketId;
+
+  /// When the platform fetched the article.
+  final String? fetchedAt;
+
+  /// A short AI-written summary of the article.
+  final String? aiSummary;
+
+  /// Whether the platform considers the article a duplicate.
+  final bool? duplicate;
+
+  /// Cryptocurrencies the article mentions (crypto endpoint).
+  final List<String> coin;
 
   @override
   String toString() => 'Article(id: $articleId, title: $title)';

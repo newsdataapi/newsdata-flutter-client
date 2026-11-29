@@ -410,11 +410,12 @@ class NewsDataApiClient {
     );
   }
 
-  /// Fetch aggregate news counts for a date range. GET /1/count. Requires
-  /// [fromDate] and [toDate].
+  /// Fetch aggregate news counts for a date range. GET /1/count.
+  /// Requires [fromDate] and [toDate], or a [rawQuery] that carries
+  /// `from_date` and `to_date`.
   Future<NewsdataResponse> count({
-    required String fromDate,
-    required String toDate,
+    String? fromDate,
+    String? toDate,
     String? q,
     String? qInTitle,
     String? qInMeta,
@@ -485,11 +486,12 @@ class NewsDataApiClient {
     );
   }
 
-  /// Fetch aggregate crypto counts. GET /1/crypto/count. Requires [fromDate]
-  /// and [toDate].
+  /// Fetch aggregate crypto counts. GET /1/crypto/count.
+  /// Requires [fromDate] and [toDate], or a [rawQuery] that carries
+  /// `from_date` and `to_date`.
   Future<NewsdataResponse> cryptoCount({
-    required String fromDate,
-    required String toDate,
+    String? fromDate,
+    String? toDate,
     String? q,
     String? qInTitle,
     String? qInMeta,
@@ -544,11 +546,12 @@ class NewsDataApiClient {
     );
   }
 
-  /// Fetch aggregate market counts. GET /1/market/count. Requires [fromDate]
-  /// and [toDate].
+  /// Fetch aggregate market counts. GET /1/market/count.
+  /// Requires [fromDate] and [toDate], or a [rawQuery] that carries
+  /// `from_date` and `to_date`.
   Future<NewsdataResponse> marketCount({
-    required String fromDate,
-    required String toDate,
+    String? fromDate,
+    String? toDate,
     String? q,
     String? qInTitle,
     String? qInMeta,
@@ -1103,8 +1106,8 @@ class NewsDataApiClient {
     List<String>? dataType,
     List<String>? excludeField,
     String? rawQuery,
-  }) {
-    return _dispatch(
+  }) async {
+    final values = validateAndEncode(
       Endpoint.websocketRegister,
       {
         'q': q,
@@ -1132,10 +1135,13 @@ class NewsDataApiClient {
         'creator': creator,
         'datatype': dataType,
         'exclude_field': excludeField,
-        'news_type': wsNewsType,
       },
       rawQuery: rawQuery,
     );
+    // Added after validation: news_type is the client's to set, and a
+    // rawQuery must stay the only caller parameter.
+    values['news_type'] = wsNewsType;
+    return _request(Endpoint.websocketRegister, values);
   }
 
   /// List the account's registered real-time queries. GET /2/websocket/fetch.
@@ -1177,24 +1183,29 @@ class NewsDataApiClient {
   /// For news endpoints (latest, archive, crypto, market) the merged response
   /// holds the concatenation of every page's articles. For count endpoints,
   /// `rawResults` is the final aggregate object.
+  ///
+  /// Pass the filters as [params] or as a [rawQuery], not both.
   Future<NewsdataResponse> scrollAll({
     required String endpoint,
     Map<String, Object?> params = const {},
     int? maxResults,
+    String? rawQuery,
   }) async {
     if (endpoint == Endpoint.sources || endpoint == Endpoint.sourcesV2) {
       throw NewsdataValidationException(
         'scrollAll is not supported for the sources endpoint',
       );
     }
-    final request = <String, Object?>{...params};
+    // Validated once: later pages only add the cursor (a rawQuery must stay
+    // the only caller parameter, so it cannot be validated again with it).
+    final request = validateAndEncode(endpoint, params, rawQuery: rawQuery);
     final accumulated = <Map<String, dynamic>>[];
     NewsdataResponse? last;
     int total = 0;
     String? nextPage;
 
     while (true) {
-      final resp = await _dispatch(endpoint, request);
+      final resp = await _request(endpoint, request);
       last = resp;
       total = resp.totalResults;
       final raw = resp.rawResults;
@@ -1226,20 +1237,23 @@ class NewsDataApiClient {
 
   /// Yield one [NewsdataResponse] per page. Stop iterating (break out of the
   /// `await for`) to cancel early. [maxPages] caps the number of pages.
+  /// Pass the filters as [params] or as a [rawQuery], not both.
   Stream<NewsdataResponse> paginate({
     required String endpoint,
     Map<String, Object?> params = const {},
     int? maxPages,
+    String? rawQuery,
   }) async* {
     if (endpoint == Endpoint.sources || endpoint == Endpoint.sourcesV2) {
       throw NewsdataValidationException(
         'paginate is not supported for the sources endpoint',
       );
     }
-    final request = <String, Object?>{...params};
+    // Validated once, before the first page; later pages only add the cursor.
+    final request = validateAndEncode(endpoint, params, rawQuery: rawQuery);
     int pages = 0;
     while (true) {
-      final resp = await _dispatch(endpoint, request);
+      final resp = await _request(endpoint, request);
       yield resp;
       pages += 1;
 
@@ -1290,8 +1304,8 @@ class NewsDataApiClient {
       try {
         final request = http.Request(method, uri);
         request.headers['Accept'] = 'application/json';
-        final streamed = await _httpClient.send(request).timeout(_timeout);
-        response = await http.Response.fromStream(streamed);
+        // One deadline for the whole exchange: the headers and the body.
+        response = await _send(request).timeout(_timeout);
       } on TimeoutException catch (e) {
         if (attempt >= _maxRetries) {
           throw NewsdataNetworkException('request timed out', cause: e);
@@ -1301,11 +1315,13 @@ class NewsDataApiClient {
         await Future<void>.delayed(_backoff(attempt));
         continue;
       } catch (e) {
+        // The platform's error text carries the request URL, key included.
+        final safe = redactError(e);
         if (attempt >= _maxRetries) {
-          throw NewsdataNetworkException('network error: $e', cause: e);
+          throw NewsdataNetworkException('network error: $safe', cause: safe);
         }
-        lastError = e;
-        _log('warn', 'network error: $e');
+        lastError = safe;
+        _log('warn', 'network error: $safe');
         await Future<void>.delayed(_backoff(attempt));
         continue;
       }
@@ -1314,7 +1330,9 @@ class NewsDataApiClient {
       Map<String, dynamic>? body;
       dynamic decoded;
       try {
-        decoded = jsonDecode(response.body);
+        // The API sends UTF-8 without a charset, which older package:http
+        // versions would decode as latin1.
+        decoded = jsonDecode(utf8.decode(response.bodyBytes));
         if (decoded is Map<String, dynamic>) body = decoded;
       } catch (_) {
         if (status >= 500 && attempt < _maxRetries) {
@@ -1359,7 +1377,11 @@ class NewsDataApiClient {
         if (quotaError != null) {
           throw quotaError(message, 429, body, retryAfter);
         }
-        if (attempt >= _maxRetries) {
+        // A wait longer than retryBackoffMax is left to the caller, who gets
+        // retryAfter on the exception.
+        final waitTooLong = retryAfter != null &&
+            Duration(seconds: retryAfter) > _retryBackoffMax;
+        if (waitTooLong || attempt >= _maxRetries) {
           throw NewsdataRateLimitException(
             message,
             statusCode: 429,
@@ -1367,8 +1389,9 @@ class NewsDataApiClient {
             retryAfter: retryAfter,
           );
         }
+        // One second more than asked, so the retry lands after the window.
         final wait = retryAfter != null
-            ? Duration(seconds: retryAfter)
+            ? Duration(seconds: retryAfter + 1)
             : _backoff(attempt);
         _log('warn', '429 rate limit; sleeping ${wait.inMilliseconds}ms');
         await Future<void>.delayed(wait);
@@ -1408,6 +1431,9 @@ class NewsDataApiClient {
       'request to $endpoint did not complete (maxRetries=$_maxRetries, lastError=$lastError)',
     );
   }
+
+  Future<http.Response> _send(http.Request request) async =>
+      http.Response.fromStream(await _httpClient.send(request));
 
   Duration _backoff(int attempt) {
     final ms = _retryBackoff.inMilliseconds * math.pow(2, attempt - 1);
@@ -1498,12 +1524,31 @@ int? _parseRetryAfter(String? value) {
   }
 }
 
-/// Replace the `apikey` query parameter's value with `REDACTED` so the URL is
-/// safe to log.
-String redactApiKey(String url) => url.replaceAllMapped(
-      RegExp('(apikey=)[^&]*', caseSensitive: false),
+/// Replace the value of every `apikey` parameter in [text] (a URL, or a
+/// message that contains URLs) with `REDACTED`, so it is safe to log. A value
+/// ends at the next `&`, `#`, whitespace or quote.
+String redactApiKey(String text) => text.replaceAllMapped(
+      RegExp(r'''(apikey=)[^&#\s'"]*''', caseSensitive: false),
       (m) => '${m[1]}REDACTED',
     );
+
+/// [error] without the API key, safe to keep as an exception's cause or to
+/// log. A [http.ClientException] is copied with its message and URL
+/// redacted; another error is kept as is when its description holds no key,
+/// and replaced by that description, redacted, when it does.
+@internal
+Object redactError(Object error) {
+  if (error is http.ClientException) {
+    final uri = error.uri;
+    return http.ClientException(
+      redactApiKey(error.message),
+      uri == null ? null : Uri.parse(redactApiKey(uri.toString())),
+    );
+  }
+  final text = error.toString();
+  final redacted = redactApiKey(text);
+  return redacted == text ? error : redacted;
+}
 
 /// Minimal HTTP-date parser exposed for testing.
 @visibleForTesting

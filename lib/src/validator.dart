@@ -1,5 +1,4 @@
-// Client-side parameter validation and normalization, mirroring the official
-// Python/PHP/Node/Go clients:
+// Client-side parameter validation and normalization:
 //
 //   - keys are lowercased (the API is case-insensitive);
 //   - null values are dropped;
@@ -9,7 +8,9 @@
 //   - mutually-exclusive groups are rejected;
 //   - unknown parameters for the endpoint are rejected;
 //   - `rawQuery`, when present, must be the only parameter and is parsed and
-//     checked against the endpoint's allowed keys.
+//     checked against the endpoint's allowed keys;
+//   - count endpoints need `from_date` and `to_date`, as parameters or inside
+//     the `rawQuery`.
 
 import 'constants.dart';
 import 'errors.dart';
@@ -47,21 +48,12 @@ Map<String, String> validateAndEncode(
         param: 'rawQuery',
       );
     }
-    return _parseRawQuery(rawQuery, allowed);
+    final values = _parseRawQuery(rawQuery, allowed);
+    _requireDateRange(endpoint, values);
+    return values;
   }
 
-  // Count endpoints require an explicit date range.
-  if (requiresDateRange.contains(endpoint)) {
-    for (final required in const ['from_date', 'to_date']) {
-      final v = lowered[required];
-      if (v == null || (v is String && v.isEmpty)) {
-        throw NewsdataValidationException(
-          '$required is required for the $endpoint endpoint',
-          param: required,
-        );
-      }
-    }
-  }
+  _requireDateRange(endpoint, lowered);
 
   // Mutually-exclusive groups.
   for (final group in mutexGroups) {
@@ -96,6 +88,20 @@ Map<String, String> validateAndEncode(
     out[name] = _coerce(name, entry.value);
   }
   return out;
+}
+
+/// Count endpoints require an explicit date range.
+void _requireDateRange(String endpoint, Map<String, Object> values) {
+  if (!requiresDateRange.contains(endpoint)) return;
+  for (final required in const ['from_date', 'to_date']) {
+    final v = values[required];
+    if (v == null || (v is String && v.isEmpty)) {
+      throw NewsdataValidationException(
+        '$required is required for the $endpoint endpoint',
+        param: required,
+      );
+    }
+  }
 }
 
 String _coerce(String name, Object value) {
