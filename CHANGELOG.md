@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - Fixed: the API key no longer appears in error messages, their `cause` or
   log lines (a network error or a failed WebSocket handshake used to carry
