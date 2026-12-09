@@ -108,9 +108,9 @@ void main() {
               200,
               req.url.queryParameters['page'] == null
                   ? '{"status":"success","total_results":2,'
-                      '"results":[{"article_id":"a1"}],"next_page":"p2"}'
+                      '"results":[{"id":"a1"}],"next_page":"p2"}'
                   : '{"status":"success","total_results":2,'
-                      '"results":[{"article_id":"a2"}]}',
+                      '"results":[{"id":"a2"}]}',
             );
           }),
         );

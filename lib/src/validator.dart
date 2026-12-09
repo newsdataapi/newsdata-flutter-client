@@ -4,13 +4,13 @@
 //   - null values are dropped;
 //   - arrays are comma-joined; booleans become '1' / '0';
 //   - `size` must be an integer within bounds;
-//   - `sentiment_score` must be numeric and requires `sentiment`;
+//   - `sentiment_score` must be a finite number and requires `sentiment`;
 //   - mutually-exclusive groups are rejected;
 //   - unknown parameters for the endpoint are rejected;
 //   - `rawQuery`, when present, must be the only parameter and is parsed and
 //     checked against the endpoint's allowed keys;
-//   - count endpoints need `from_date` and `to_date`, as parameters or inside
-//     the `rawQuery`.
+//   - v1 count endpoints need `from_date` and `to_date`, as parameters or
+//     inside the `rawQuery`.
 
 import 'constants.dart';
 import 'errors.dart';
@@ -90,7 +90,7 @@ Map<String, String> validateAndEncode(
   return out;
 }
 
-/// Count endpoints require an explicit date range.
+/// v1 count endpoints require an explicit date range.
 void _requireDateRange(String endpoint, Map<String, Object> values) {
   if (!requiresDateRange.contains(endpoint)) return;
   for (final required in const ['from_date', 'to_date']) {
@@ -145,11 +145,20 @@ String _coerceInt(String name, Object value) {
 }
 
 String _coerceFloat(String name, Object value) {
-  if (value is int) return value.toString();
-  if (value is double) return value.toString();
-  if (value is num) return value.toString();
-  if (value is String && double.tryParse(value) != null) return value;
-  throw NewsdataValidationException('$name must be a number', param: name);
+  final num? n =
+      value is num ? value : (value is String ? double.tryParse(value) : null);
+  if (n == null) {
+    throw NewsdataValidationException('$name must be a number', param: name);
+  }
+  // NaN and the infinities parse as numbers but are not scores.
+  if (!n.isFinite) {
+    throw NewsdataValidationException(
+      '$name must be a finite number',
+      param: name,
+    );
+  }
+  // Sent without the surrounding blanks double.tryParse allows.
+  return value is String ? value.trim() : n.toString();
 }
 
 String _coerceString(String name, Object value) {

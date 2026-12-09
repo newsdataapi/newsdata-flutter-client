@@ -2,11 +2,12 @@
 // HTTP defaults, and the per-endpoint accepted-parameter sets.
 //
 // Parameter names are lowercase here; user-supplied keys are lowercased before
-// validation (the API is case-insensitive, so `qInTitle` and `qintitle` are
-// equivalent). The sets mirror the server-side filter mapping.
+// validation (the API is case-insensitive, so `Q_IN_TITLE` and `q_in_title`
+// are equivalent). The sets mirror the server-side filter mapping.
 
 /// Endpoint identifiers — pass these as the `endpoint:` argument to
-/// `scrollAll` and `paginate`.
+/// `scrollAll` and `paginate`. Only the news and count endpoints page; the
+/// sources and WebSocket identifiers are rejected there.
 abstract class Endpoint {
   static const String latest = 'latest';
   static const String archive = 'archive';
@@ -119,8 +120,26 @@ const Set<String> quotaExhaustedCodes = {
   'RegistrationLimitExceeded',
 };
 
-/// Endpoints that require both `from_date` and `to_date`.
+/// The v1 count endpoints, which require both `from_date` and `to_date`.
 const Set<String> requiresDateRange = {'count', 'crypto_count', 'market_count'};
+
+/// Endpoints that `scrollAll` and `paginate` accept: the news and count
+/// endpoints, which answer with a page cursor.
+const Set<String> pageableEndpoints = {
+  'latest',
+  'archive',
+  'crypto',
+  'market',
+  'count',
+  'crypto_count',
+  'market_count',
+  'news_v2',
+  'market_v2',
+  'crypto_v2',
+  'count_news_v2',
+  'count_market_v2',
+  'count_crypto_v2',
+};
 
 /// Parameters sent as boolean flags (coerced to `1`/`0`).
 const Set<String> boolParams = {

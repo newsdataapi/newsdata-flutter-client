@@ -15,10 +15,11 @@
 
 Official Dart/Flutter client for the [Newsdata.io](https://newsdata.io) News
 API. Pure Dart — works in Flutter (iOS, Android, Web, Desktop) **and** standalone
-Dart (CLI, server, AngularDart). Typed named-parameter methods for every
-endpoint of API v1 and v2 and the real-time service, with client-side
-validation, retries with exponential backoff, `Stream`-based pagination, and a
-typed exception hierarchy.
+Dart (CLI, server, AngularDart). Typed named-parameter methods for every API
+v2 endpoint (`news`, `market`, `crypto`, `sources`, `count/news`,
+`count/market`, `count/crypto`) and the real-time service, plus the v1
+endpoints, with client-side validation, retries with exponential backoff,
+`Stream`-based pagination, and a typed exception hierarchy.
 
 Zero Flutter dependencies; the runtime dependencies are `package:http`,
 `package:meta` and `package:web_socket_channel` (real-time streaming).
@@ -40,13 +41,13 @@ Future<void> main() async {
   final client = NewsDataApiClient(apiKey: 'YOUR_API_KEY');
 
   try {
-    final resp = await client.latest(
+    final resp = await client.newsV2(
       q: 'bitcoin',
       country: ['us', 'gb'],
       language: ['en'],
     );
-    for (final article in resp.articles) {
-      print('${article.title} — ${article.link}');
+    for (final article in resp.articlesV2) {
+      print('${article.title} — ${article.url}');
     }
   } on NewsdataRateLimitException catch (e) {
     print('rate limited, retry after ${e.retryAfter} seconds');
@@ -63,6 +64,14 @@ Future<void> main() async {
 The API has two versions. v2 is the current one; the v1 methods keep working
 unchanged.
 
+Every endpoint method has **typed named parameters** for every accepted field —
+the Dart compiler enforces that only valid parameters for that endpoint compile.
+
+Multi-value params accept `List<String>` (sent comma-joined). Booleans become
+`1`/`0`. Names like `qInTitle`/`fromDate` are camelCase Dart-side — the SDK
+maps them to the API's wire form (`q_in_title`, `from_date` on v2; `qintitle`
+on v1).
+
 ### v2
 
 | Method | Endpoint | Notes |
@@ -71,9 +80,9 @@ unchanged.
 | `client.marketV2(...)` | `/2/market` | Market / financial news |
 | `client.cryptoV2(...)` | `/2/crypto` | Cryptocurrency news |
 | `client.sourcesV2(...)` | `/2/sources` | Available sources (single page) |
-| `client.countNewsV2(...)` | `/2/count/news` | Aggregate news counts |
-| `client.countMarketV2(...)` | `/2/count/market` | Aggregate market counts |
-| `client.countCryptoV2(...)` | `/2/count/crypto` | Aggregate crypto counts |
+| `client.countNewsV2(...)` | `/2/count/news` | News counts per time interval |
+| `client.countMarketV2(...)` | `/2/count/market` | Market counts per time interval |
+| `client.countCryptoV2(...)` | `/2/count/crypto` | Crypto counts per time interval |
 | `client.websocketRegister(...)` | `/2/websocket/register` | Register a real-time query |
 | `client.websocketFetch()` | `/2/websocket/fetch` | List registered queries |
 | `client.websocketDelete(id)` | `/2/websocket/delete` | Delete a registered query |
@@ -159,66 +168,71 @@ data.
 
 | Method | Endpoint | Notes |
 |--------|----------|-------|
-| `client.latest(...)` | `/1/latest` | Real-time news |
+| `client.latest(...)` | `/1/latest` | Latest news |
 | `client.archive(...)` | `/1/archive` | Historical news |
 | `client.sources(...)` | `/1/sources` | Available sources (single page) |
 | `client.crypto(...)` | `/1/crypto` | Cryptocurrency news |
 | `client.market(...)` | `/1/market` | Market / financial news |
-| `client.count({fromDate, toDate, ...})` | `/1/count` | Aggregate counts |
-| `client.cryptoCount({fromDate, toDate, ...})` | `/1/crypto/count` | Aggregate crypto counts |
-| `client.marketCount({fromDate, toDate, ...})` | `/1/market/count` | Aggregate market counts |
+| `client.count({fromDate, toDate, ...})` | `/1/count` | News counts: one total, or one count per interval when `interval` is set |
+| `client.cryptoCount({fromDate, toDate, ...})` | `/1/crypto/count` | Crypto counts: one total, or one count per interval when `interval` is set |
+| `client.marketCount({fromDate, toDate, ...})` | `/1/market/count` | Market counts: one total, or one count per interval when `interval` is set |
 
 The real-time service is v2 only — there are no v1 WebSocket methods.
 
-Every endpoint method has **typed named parameters** for every accepted field —
-the Dart compiler enforces that only valid parameters for that endpoint
-compile. The v1 count methods need `fromDate` and `toDate`, or a `rawQuery`
-that carries them; without either they throw `NewsdataValidationException`
-before any request.
-
-Multi-value params accept `List<String>` (sent comma-joined). Booleans become
-`1`/`0`. Names like `qInTitle`/`fromDate` are camelCase Dart-side — the SDK
-maps them to the API's lowercase form (`qintitle`, `from_date`).
+The v1 count methods need `fromDate` and `toDate`, or a `rawQuery` that
+carries them; without either they throw `NewsdataValidationException` before
+any request.
 
 ## Pagination
 
-Two helpers — both work for every endpoint except `sources`:
+Two helpers, for the news and count endpoints. The sources endpoints
+(`sourcesV2`, `sources`) and the WebSocket ones (`websocketRegister`,
+`websocketFetch`, `websocketDelete`) do not page: both helpers throw
+`NewsdataValidationException` for them before any request, as in
+`scrollAll is not supported for the sources_v2 endpoint`.
 
 ```dart
-// 1) scrollAll: follow nextPage and return one merged response.
+// 1) scrollAll: follow next_page and return one merged response.
 final all = await client.scrollAll(
-  endpoint: Endpoint.latest,
+  endpoint: Endpoint.newsV2,
   params: {'q': 'news'},
   maxResults: 200,
 );
-print(all.articles.length); // up to 200 articles
+print(all.articlesV2.length); // up to 200 articles
 
 // 2) paginate: idiomatic Stream<NewsdataResponse>.
 await for (final page in client.paginate(
-  endpoint: Endpoint.latest,
+  endpoint: Endpoint.newsV2,
   params: {'q': 'news'},
   maxPages: 5,
 )) {
-  process(page.articles);
+  process(page.articlesV2);
 }
 ```
 
 `paginate` returns a `Stream`, so you can use everything Dart streams give
 you — `take`, `where`, `transform`, cancellation via `await for` break. Both
 helpers take the filters as `params` or as a `rawQuery` (validated once; later
-pages only add the cursor).
+pages only add the cursor). `params` keys are the API's parameter names, not
+the camelCase names of the endpoint methods, so a v2 endpoint takes the
+snake_case form — `{'q_in_title': 'tesla'}`, not `{'qInTitle': 'tesla'}`.
+
+`maxResults` caps the merged results (articles, or per-interval counts on a
+count endpoint) and `maxPages` the number of pages; leave either out for no
+cap. Each must be a positive integer: `0` or a negative value throws
+`NewsdataValidationException` before any request.
 
 ## Raw query
 
 ```dart
-await client.latest(rawQuery: 'q=bitcoin&country=us&language=en');
+await client.newsV2(rawQuery: 'q=bitcoin&country=us&language=en');
 ```
 
 `rawQuery` is mutually exclusive with every other parameter and is parsed and
 validated against the endpoint's allowed keys before the request leaves. It
-works with every endpoint method, `scrollAll`, `paginate` and
-`websocketRegister`. For the v1 count methods it must carry `from_date` and
-`to_date` itself:
+works with every endpoint method that takes filters (all but `websocketFetch`
+and `websocketDelete`), and with `scrollAll` and `paginate`. For the v1 count
+methods it must carry `from_date` and `to_date` itself:
 
 ```dart
 await client.count(rawQuery: 'from_date=2024-01-01&to_date=2024-01-31&q=election');
@@ -231,13 +245,16 @@ A `NewsdataValidationException` is thrown — before any HTTP request — when:
 - a parameter is not accepted by that endpoint;
 - mutually-exclusive parameters are set together — `q`/`qInTitle`/`qInMeta`,
   `country`/`excludeCountry`, `category`/`excludeCategory`,
-  `language`/`excludeLanguage`,
-  `domain`/`domainUrl`/`excludeDomain`/`excludeDomainUrl` (v1), and
-  `sourceUrl`/`excludeSourceUrl` (v2);
+  `language`/`excludeLanguage`, `sourceUrl`/`excludeSourceUrl` (v2), and
+  `domain`/`domainUrl`/`excludeDomain`/`excludeDomainUrl` (v1);
 - `size` is outside 1–50;
-- `sentimentScore` is set without `sentiment`;
+- `sentimentScore` is not a finite number (`NaN`, `Infinity`), or is set
+  without `sentiment`;
+- `scrollAll` / `paginate` get an endpoint that does not page, or a
+  `maxResults` / `maxPages` below 1;
 - a v1 count method gets neither both `fromDate` and `toDate` nor a
-  `rawQuery` that carries `from_date` and `to_date`.
+  `rawQuery` that carries `from_date` and `to_date`; on the v2 count methods
+  both are optional.
 
 ## Real-time news (WebSocket)
 
@@ -265,8 +282,9 @@ in use, registering another throws a 429 `NewsdataRateLimitException` carrying
 the code `RegistrationLimitExceeded`; it is not retried, since only deleting a
 registration frees a slot.
 
-Then stream. Each response carries `status`, `totalResults` and its results,
-and its articles use the v2 layout, so decode them with `articlesV2`:
+Then stream. Each response carries `status`, `total_results` and its results
+(read through `status`, `totalResults` and `rawResults`), and its articles use
+the v2 layout, so decode them with `articlesV2`:
 
 ```dart
 final ws = NewsDataApiWebSocket(client);
@@ -322,7 +340,8 @@ All connection options are optional:
 ```dart
 final ws = NewsDataApiWebSocket(
   client,
-  baseUrl: 'wss://ws.newsdata.io/ws/event',           // staging / self-hosted
+  // The production default; change it only for a staging or self-hosted server.
+  baseUrl: 'wss://ws.newsdata.io/ws/event',
   reconnect: true,                                     // default true
   reconnectDelay: const Duration(seconds: 1),          // first delay; doubles each retry
   reconnectDelayMax: const Duration(seconds: 30),      // cap on the delay
@@ -353,7 +372,7 @@ final ws = NewsDataApiWebSocket(
 
 ```dart
 try {
-  final resp = await client.latest(q: 'news');
+  final resp = await client.newsV2(q: 'news');
 } on NewsdataValidationException catch (e) {
   // bad parameter — e.param, e.message
 } on NewsdataAuthException catch (e) {

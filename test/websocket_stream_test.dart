@@ -245,8 +245,9 @@ void main() {
       unawaited(first.cancel());
 
       final titles = <String>[];
-      final second =
-          ws.stream('reg-b').listen((r) => titles.add(r.articles.first.title!));
+      final second = ws
+          .stream('reg-b')
+          .listen((r) => titles.add(r.articlesV2.first.title!));
       await until(() => f.channels.length == 2);
       f.channels[1].send(articleFrame('b1', 'first'));
       await until(() => titles.length == 1);

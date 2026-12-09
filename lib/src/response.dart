@@ -8,12 +8,16 @@ import 'article_v2.dart';
 ///
 /// `rawResults` holds the JSON for `results` because its shape varies by
 /// endpoint:
-///   - news endpoints (latest, archive, crypto, market) return a `List`;
-///   - the count endpoints return a `Map` on the final page.
+///   - news endpoints (newsV2, marketV2, cryptoV2; v1 latest, archive,
+///     crypto, market) return a `List`;
+///   - the v2 count endpoints return a `List` of per-interval counts, each
+///     with `date_time` and `count`, and the overall count in [totalResults];
+///   - the v1 count endpoints return one aggregate `Map` when called without
+///     an interval, and a `List` of per-interval counts with one.
 ///
-/// Use [articles] / [articlesV2] / [aggregate] to decode it into a typed
-/// shape. [articles] decodes the v1 article layout, [articlesV2] the v2 one;
-/// the real-time stream carries v2 articles.
+/// Use [articlesV2] / [articles] / [aggregate] to decode it into a typed
+/// shape. [articlesV2] decodes the v2 article layout — the v2 endpoints and
+/// the real-time stream — and [articles] the v1 one.
 class NewsdataResponse {
   NewsdataResponse({
     this.status,
@@ -25,8 +29,8 @@ class NewsdataResponse {
 
   /// Decode a raw JSON map (as parsed by `jsonDecode`) into a response.
   ///
-  /// v1 and v2 spell the envelope's total and cursor differently
-  /// (`totalResults`/`nextPage` vs `total_results`/`next_page`); either is
+  /// v2 and v1 spell the envelope's total and cursor differently
+  /// (`total_results`/`next_page` vs `totalResults`/`nextPage`); either is
   /// accepted, so [totalResults] and [nextPage] are populated whichever
   /// version answered.
   factory NewsdataResponse.fromJson(Map<String, dynamic> json) {
@@ -48,9 +52,15 @@ class NewsdataResponse {
   /// Set when the client was configured with `includeHeaders: true`.
   final Map<String, String>? headers;
 
-  /// `rawResults` decoded as a list of articles. Returns an empty list when
-  /// `rawResults` is null, empty, or not a list (e.g. on a count endpoint's
-  /// aggregate page).
+  /// `rawResults` decoded as a list of v1 articles — the layout of the v1
+  /// endpoints. Returns an empty list when `rawResults` is null, empty, or
+  /// not a list (e.g. a v1 count called without an interval). A count
+  /// response's per-interval list is not articles: read it through
+  /// [rawResults]; decoding it here yields one empty article per interval.
+  ///
+  /// Use [articlesV2] instead for the v2 endpoints and the real-time stream,
+  /// whose articles spell the same data differently (`url`, `published_at`,
+  /// `id`).
   List<Article> get articles {
     final raw = rawResults;
     if (raw is! List) return const <Article>[];
@@ -62,8 +72,10 @@ class NewsdataResponse {
 
   /// `rawResults` decoded as a list of v2 articles — the layout of the v2
   /// endpoints and of the real-time stream. Returns an empty list when
-  /// `rawResults` is null, empty, or not a list (e.g. on a count endpoint's
-  /// aggregate page).
+  /// `rawResults` is null, empty, or not a list (e.g. a v1 count called
+  /// without an interval). A count response's per-interval list is not
+  /// articles: read it through [rawResults]; decoding it here yields one
+  /// empty article per interval.
   ///
   /// Use [articles] instead for the v1 endpoints, whose articles spell the
   /// same data differently (`link`, `pubDate`, `article_id`).
@@ -76,8 +88,10 @@ class NewsdataResponse {
         .toList(growable: false);
   }
 
-  /// `rawResults` decoded as a map (the shape count endpoints return on the
-  /// final page). Returns null when `rawResults` is not a map.
+  /// `rawResults` decoded as a map — the shape a v1 count returns when called
+  /// without an interval, and the shape of the `websocketRegister` response.
+  /// Returns null when `rawResults` is not a map, as on every v2 count
+  /// response; read those through [totalResults] and [rawResults].
   Map<String, dynamic>? get aggregate {
     final raw = rawResults;
     if (raw is Map<String, dynamic>) return raw;

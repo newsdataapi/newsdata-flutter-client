@@ -1,6 +1,7 @@
 name: Publish to pub.dev
 
-# Publishes to pub.dev when a v-prefixed tag is pushed (e.g. v0.0.2).
+# Publishes to pub.dev when a v-prefixed tag is pushed (v<version>, where
+# <version> is pubspec.yaml's version; the tag check below enforces it).
 # Optionally trigger manually from the Actions tab via "Run workflow".
 #
 # Tokenless publishing via OIDC: configure a "Publisher" on pub.dev once at
@@ -21,8 +22,8 @@ on:
   workflow_dispatch: {}
 
 # One publish per ref at a time. GitHub can deliver a tag push more than once;
-# without this, two runs race and the registry rejects the loser as a duplicate
-# coordinate (seen on the v0.2.0 Maven Central release).
+# without this, two runs race and pub.dev rejects the loser as a duplicate
+# version.
 concurrency:
   group: publish-${{ github.ref }}
   cancel-in-progress: false

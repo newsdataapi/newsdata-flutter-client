@@ -84,6 +84,44 @@ void main() {
       expect(out['sentiment_score'], '0.5');
     });
 
+    for (final score in <Object>[
+      double.nan,
+      double.infinity,
+      double.negativeInfinity,
+      'NaN',
+      'Infinity',
+      '-Infinity',
+    ]) {
+      test(
+          'non-finite sentiment_score $score (${score.runtimeType}) is rejected',
+          () {
+        expect(
+          () => validateAndEncode(
+            'latest',
+            {'sentiment': 'positive', 'sentiment_score': score},
+          ),
+          throwsA(isA<NewsdataValidationException>()
+              .having((e) => e.param, 'param', 'sentiment_score')),
+        );
+      });
+    }
+
+    test('a numeric sentiment_score string is sent as given', () {
+      final out = validateAndEncode(
+        'latest',
+        {'sentiment': 'positive', 'sentiment_score': '0.75'},
+      );
+      expect(out['sentiment_score'], '0.75');
+    });
+
+    test('a sentiment_score string is sent without surrounding blanks', () {
+      final out = validateAndEncode(
+        'latest',
+        {'sentiment': 'positive', 'sentiment_score': ' 0.75\t'},
+      );
+      expect(out['sentiment_score'], '0.75');
+    });
+
     test('count requires date range', () {
       expect(
         () => validateAndEncode('count', {'q': 'x'}),

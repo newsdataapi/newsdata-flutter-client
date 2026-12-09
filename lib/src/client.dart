@@ -25,9 +25,11 @@ typedef _QuotaExceptionBuilder = NewsdataRateLimitException Function(
 );
 
 /// HTTP client for the Newsdata.io API. Construct with [NewsDataApiClient.new]
-/// and call the per-endpoint methods ([latest], [archive], …). All methods
-/// return `Future<NewsdataResponse>` and throw [NewsdataException] subclasses
-/// on failure.
+/// and call the per-endpoint methods ([newsV2], [marketV2], [cryptoV2], … for
+/// API v2; [latest], [archive], … for v1). The endpoint methods and
+/// [scrollAll] return `Future<NewsdataResponse>`; [paginate] returns a
+/// `Stream<NewsdataResponse>`. They throw [NewsdataException] subclasses on
+/// failure.
 ///
 /// Safe for concurrent use.
 class NewsDataApiClient {
@@ -77,7 +79,7 @@ class NewsDataApiClient {
   }
 
   /// Release the underlying [http.Client] if this client created it. Safe to
-  /// call multiple times. If you passed your own client via [httpClient], it
+  /// call multiple times. If you passed your own client via `httpClient`, it
   /// is not closed (the caller owns it).
   void close() {
     if (_ownsHttpClient) _httpClient.close();
@@ -85,7 +87,7 @@ class NewsDataApiClient {
 
   // ---- v1 endpoint methods ---------------------------------------------
 
-  /// Fetch real-time news. GET /1/latest.
+  /// Fetch the latest news. GET /1/latest.
   Future<NewsdataResponse> latest({
     String? q,
     String? qInTitle,
@@ -410,7 +412,8 @@ class NewsDataApiClient {
     );
   }
 
-  /// Fetch aggregate news counts for a date range. GET /1/count.
+  /// Fetch news counts for a date range. GET /1/count. The response holds
+  /// one total, or one count per interval when [interval] is set.
   /// Requires [fromDate] and [toDate], or a [rawQuery] that carries
   /// `from_date` and `to_date`.
   Future<NewsdataResponse> count({
@@ -486,7 +489,8 @@ class NewsDataApiClient {
     );
   }
 
-  /// Fetch aggregate crypto counts. GET /1/crypto/count.
+  /// Fetch crypto counts. GET /1/crypto/count. The response holds one
+  /// total, or one count per interval when [interval] is set.
   /// Requires [fromDate] and [toDate], or a [rawQuery] that carries
   /// `from_date` and `to_date`.
   Future<NewsdataResponse> cryptoCount({
@@ -546,7 +550,8 @@ class NewsDataApiClient {
     );
   }
 
-  /// Fetch aggregate market counts. GET /1/market/count.
+  /// Fetch market counts. GET /1/market/count. The response holds one
+  /// total, or one count per interval when [interval] is set.
   /// Requires [fromDate] and [toDate], or a [rawQuery] that carries
   /// `from_date` and `to_date`.
   Future<NewsdataResponse> marketCount({
@@ -868,7 +873,7 @@ class NewsDataApiClient {
     );
   }
 
-  /// Fetch aggregate news counts. GET /2/count/news.
+  /// Fetch news counts per time interval. GET /2/count/news.
   Future<NewsdataResponse> countNewsV2({
     String? q,
     String? qInTitle,
@@ -940,7 +945,7 @@ class NewsDataApiClient {
     );
   }
 
-  /// Fetch aggregate market counts. GET /2/count/market.
+  /// Fetch market counts per time interval. GET /2/count/market.
   Future<NewsdataResponse> countMarketV2({
     String? q,
     String? qInTitle,
@@ -1008,7 +1013,7 @@ class NewsDataApiClient {
     );
   }
 
-  /// Fetch aggregate crypto counts. GET /2/count/crypto.
+  /// Fetch crypto counts per time interval. GET /2/count/crypto.
   Future<NewsdataResponse> countCryptoV2({
     String? q,
     String? qInTitle,
@@ -1072,7 +1077,7 @@ class NewsDataApiClient {
   /// `sourceUrl`, `content`, `excludeField`, `timezone`, …) — the date, paging
   /// and sorting filters, `id` and `url` don't apply to a standing query. The
   /// new query's id is at `results['registration_id']`; pass it to
-  /// [NewsDataApiWebSocket.stream].
+  /// `NewsDataApiWebSocket.stream`.
   ///
   /// Registering an identical query twice throws [NewsdataApiException] with
   /// `statusCode` 409; the existing id is in the response body. Once every
@@ -1177,12 +1182,19 @@ class NewsDataApiClient {
 
   // ---- pagination ------------------------------------------------------
 
-  /// Follow `nextPage` cursors and return one merged [NewsdataResponse],
-  /// capped at [maxResults] articles when set.
+  /// Follow the page cursor ([NewsdataResponse.nextPage]; `next_page` in a v2
+  /// response) and return one merged [NewsdataResponse], capped at
+  /// [maxResults] results when set (a positive integer). Only the news and
+  /// count endpoints page; any other endpoint is rejected.
   ///
-  /// For news endpoints (latest, archive, crypto, market) the merged response
-  /// holds the concatenation of every page's articles. For count endpoints,
-  /// `rawResults` is the final aggregate object.
+  /// For news endpoints (newsV2, marketV2, cryptoV2; v1 latest, archive,
+  /// crypto, market) the merged response holds the concatenation of every
+  /// page's articles. On count endpoints that answer with per-interval counts
+  /// (every v2 count, and a v1 count called with an interval) `rawResults` is
+  /// every page's counts concatenated and [maxResults] caps their number; on
+  /// a v2 count, [NewsdataResponse.totalResults] is the overall count. A v1
+  /// count called without an interval answers with one object, returned as
+  /// `rawResults` (see [NewsdataResponse.aggregate]).
   ///
   /// Pass the filters as [params] or as a [rawQuery], not both.
   Future<NewsdataResponse> scrollAll({
@@ -1191,9 +1203,15 @@ class NewsDataApiClient {
     int? maxResults,
     String? rawQuery,
   }) async {
-    if (endpoint == Endpoint.sources || endpoint == Endpoint.sourcesV2) {
+    if (!pageableEndpoints.contains(endpoint)) {
       throw NewsdataValidationException(
-        'scrollAll is not supported for the sources endpoint',
+        'scrollAll is not supported for the $endpoint endpoint',
+      );
+    }
+    if (maxResults != null && maxResults < 1) {
+      throw NewsdataValidationException(
+        'maxResults must be a positive integer (got $maxResults)',
+        param: 'maxResults',
       );
     }
     // Validated once: later pages only add the cursor (a rawQuery must stay
@@ -1236,7 +1254,9 @@ class NewsDataApiClient {
   }
 
   /// Yield one [NewsdataResponse] per page. Stop iterating (break out of the
-  /// `await for`) to cancel early. [maxPages] caps the number of pages.
+  /// `await for`) to cancel early. [maxPages], when set, caps the number of
+  /// pages (a positive integer). Only the news and count endpoints page; any
+  /// other endpoint is rejected.
   /// Pass the filters as [params] or as a [rawQuery], not both.
   Stream<NewsdataResponse> paginate({
     required String endpoint,
@@ -1244,9 +1264,15 @@ class NewsDataApiClient {
     int? maxPages,
     String? rawQuery,
   }) async* {
-    if (endpoint == Endpoint.sources || endpoint == Endpoint.sourcesV2) {
+    if (!pageableEndpoints.contains(endpoint)) {
       throw NewsdataValidationException(
-        'paginate is not supported for the sources endpoint',
+        'paginate is not supported for the $endpoint endpoint',
+      );
+    }
+    if (maxPages != null && maxPages < 1) {
+      throw NewsdataValidationException(
+        'maxPages must be a positive integer (got $maxPages)',
+        param: 'maxPages',
       );
     }
     // Validated once, before the first page; later pages only add the cursor.
@@ -1257,7 +1283,7 @@ class NewsDataApiClient {
       yield resp;
       pages += 1;
 
-      // Count endpoints return a map on the final page.
+      // A v1 count called without an interval answers with one map.
       if (resp.rawResults is Map) return;
       if (maxPages != null && pages >= maxPages) return;
       final nextPage = resp.nextPage;

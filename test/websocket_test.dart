@@ -136,7 +136,7 @@ void main() {
 
       final titles = <String>[];
       await for (final response in ws.stream('reg-1')) {
-        titles.add(response.articles.first.title!);
+        titles.add(response.articlesV2.first.title!);
         if (titles.length == 2) break;
       }
 
@@ -170,7 +170,7 @@ void main() {
 
       final seen = <String>[];
       await for (final response in ws.stream('reg-1')) {
-        seen.add(response.articles.first.title!);
+        seen.add(response.articlesV2.first.title!);
         break;
       }
 
@@ -265,7 +265,7 @@ void main() {
 
       final titles = <String>[];
       await for (final response in ws.stream('reg-1')) {
-        titles.add(response.articles.first.title!);
+        titles.add(response.articlesV2.first.title!);
         break;
       }
 

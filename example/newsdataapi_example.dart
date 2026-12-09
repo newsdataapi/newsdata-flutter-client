@@ -18,24 +18,28 @@ Future<void> main() async {
   final client = NewsDataApiClient(apiKey: apiKey);
 
   try {
-    // 1. Single request with typed named parameters.
-    final resp = await client.latest(
+    // 1. Single /2/news request with typed named parameters.
+    final resp = await client.newsV2(
       q: 'bitcoin',
       country: ['us', 'gb'],
       language: ['en'],
     );
-    for (final article in resp.articles) {
+    for (final article in resp.articlesV2) {
       print('- ${article.title}');
-      print('  ${article.link}');
+      print('  ${article.url}');
     }
   } on NewsdataValidationException catch (e) {
     print('Invalid param ${e.param}: ${e.message}');
+    exitCode = 1;
   } on NewsdataAuthException catch (e) {
     print('Auth failed: HTTP ${e.statusCode}');
+    exitCode = 1;
   } on NewsdataRateLimitException catch (e) {
     print('Rate limited; retry after ${e.retryAfter} seconds');
+    exitCode = 1;
   } on NewsdataException catch (e) {
     print('Request failed: $e');
+    exitCode = 1;
   } finally {
     client.close();
   }

@@ -206,7 +206,7 @@ void main() {
           'https://www.example.com/business/central-bank-holds-rates');
     });
 
-    test('is empty on a count endpoint aggregate page', () {
+    test('is empty on a v1 count called without an interval', () {
       final response = NewsdataResponse.fromJson(
           jsonDecode('{"status":"success","results":{"2026-10-22":5}}')
               as Map<String, dynamic>);

@@ -5,29 +5,36 @@ import 'dart:io';
 import 'package:newsdataapi/newsdataapi.dart';
 
 Future<void> main() async {
-  final client = NewsDataApiClient(
-    apiKey: Platform.environment['NEWSDATA_API_KEY'] ?? '',
-  );
+  final apiKey = Platform.environment['NEWSDATA_API_KEY'];
+  if (apiKey == null || apiKey.isEmpty) {
+    stderr.writeln('set NEWSDATA_API_KEY in your env');
+    exit(1);
+  }
+
+  final client = NewsDataApiClient(apiKey: apiKey);
 
   try {
-    // 1. scrollAll: follow nextPage and return one merged response.
+    // 1. scrollAll: follow next_page and return one merged response.
     final merged = await client.scrollAll(
-      endpoint: Endpoint.latest,
+      endpoint: Endpoint.newsV2,
       params: {'q': 'news'},
       maxResults: 200,
     );
-    print('merged total: ${merged.articles.length}');
+    print('merged total: ${merged.articlesV2.length}');
 
     // 2. paginate: idiomatic Stream<NewsdataResponse>, one page at a time.
     var page = 0;
     await for (final r in client.paginate(
-      endpoint: Endpoint.latest,
+      endpoint: Endpoint.newsV2,
       params: {'q': 'news'},
       maxPages: 5,
     )) {
       page += 1;
-      print('page $page: ${r.articles.length} articles');
+      print('page $page: ${r.articlesV2.length} articles');
     }
+  } on NewsdataException catch (e) {
+    print('Request failed: $e');
+    exitCode = 1;
   } finally {
     client.close();
   }

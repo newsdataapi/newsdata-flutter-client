@@ -396,4 +396,127 @@ void main() {
       expect(calls, 2);
     });
   });
+
+  group('paging helpers', () {
+    late List<Uri> requests;
+    late NewsDataApiClient client;
+
+    setUp(() {
+      requests = [];
+      client = NewsDataApiClient(
+        apiKey: 'key',
+        paginationDelay: Duration.zero,
+        httpClient: MockClient((req) async {
+          requests.add(req.url);
+          return jsonResponse(
+            200,
+            req.url.queryParameters['page'] == null
+                ? '{"status":"success","nextPage":"p2",'
+                    '"results":[{"article_id":"1","title":"a"}]}'
+                : '{"status":"success",'
+                    '"results":[{"article_id":"2","title":"b"}]}',
+          );
+        }),
+      );
+    });
+
+    const notPageable = [
+      Endpoint.sources,
+      Endpoint.sourcesV2,
+      Endpoint.websocketRegister,
+      Endpoint.websocketFetch,
+      Endpoint.websocketDelete,
+    ];
+
+    for (final endpoint in notPageable) {
+      test('scrollAll rejects $endpoint before any request', () async {
+        await expectLater(
+          client.scrollAll(endpoint: endpoint),
+          throwsA(isA<NewsdataValidationException>().having(
+            (e) => e.message,
+            'message',
+            'scrollAll is not supported for the $endpoint endpoint',
+          )),
+        );
+        expect(requests, isEmpty);
+      });
+
+      test('paginate rejects $endpoint before any request', () async {
+        await expectLater(
+          client.paginate(endpoint: endpoint).toList(),
+          throwsA(isA<NewsdataValidationException>().having(
+            (e) => e.message,
+            'message',
+            'paginate is not supported for the $endpoint endpoint',
+          )),
+        );
+        expect(requests, isEmpty);
+      });
+    }
+
+    for (final cap in [0, -1]) {
+      test('scrollAll rejects maxResults: $cap before any request', () async {
+        await expectLater(
+          client.scrollAll(
+            endpoint: Endpoint.latest,
+            params: {'q': 'x'},
+            maxResults: cap,
+          ),
+          throwsA(isA<NewsdataValidationException>()
+              .having((e) => e.param, 'param', 'maxResults')),
+        );
+        expect(requests, isEmpty);
+      });
+
+      test('paginate rejects maxPages: $cap before any request', () async {
+        await expectLater(
+          client
+              .paginate(
+                endpoint: Endpoint.latest,
+                params: {'q': 'x'},
+                maxPages: cap,
+              )
+              .toList(),
+          throwsA(isA<NewsdataValidationException>()
+              .having((e) => e.param, 'param', 'maxPages')),
+        );
+        expect(requests, isEmpty);
+      });
+    }
+
+    test('a news endpoint still pages', () async {
+      // A v2 body: the cursor is `next_page` and articles carry `id`.
+      client = NewsDataApiClient(
+        apiKey: 'key',
+        paginationDelay: Duration.zero,
+        httpClient: MockClient((req) async {
+          requests.add(req.url);
+          return jsonResponse(
+            200,
+            req.url.queryParameters['page'] == null
+                ? '{"status":"success","next_page":"p2",'
+                    '"results":[{"id":"1","title":"a"}]}'
+                : '{"status":"success",'
+                    '"results":[{"id":"2","title":"b"}]}',
+          );
+        }),
+      );
+
+      final merged = await client.scrollAll(
+        endpoint: Endpoint.newsV2,
+        params: {'q': 'x'},
+      );
+      expect(merged.articlesV2.map((a) => a.id), ['1', '2']);
+      expect(requests, hasLength(2));
+      expect(requests[1].queryParameters['page'], 'p2');
+
+      requests.clear();
+      final pages = await client
+          .paginate(endpoint: Endpoint.newsV2, params: {'q': 'x'}, maxPages: 1)
+          .toList();
+      expect(pages, hasLength(1));
+      expect(pages.single.articlesV2.single.id, '1');
+      expect(requests, hasLength(1));
+    });
+  });
 }

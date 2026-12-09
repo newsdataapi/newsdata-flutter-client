@@ -193,13 +193,13 @@ void main() {
           return jsonResponse(
             200,
             '{"status":"success","total_results":2,'
-            '"results":[{"article_id":"1"}],"next_page":"p2"}',
+            '"results":[{"id":"1"}],"next_page":"p2"}',
           );
         }
         return jsonResponse(
           200,
           '{"status":"success","total_results":2,'
-          '"results":[{"article_id":"2"}]}',
+          '"results":[{"id":"2"}]}',
         );
       });
       final client = NewsDataApiClient(
@@ -212,7 +212,7 @@ void main() {
         endpoint: Endpoint.newsV2,
         params: {'q': 'x'},
       );
-      expect(merged.articles, hasLength(2));
+      expect(merged.articlesV2.map((a) => a.id).toList(), ['1', '2']);
       expect(calls, 2);
     });
 
@@ -225,6 +225,89 @@ void main() {
         () => client.scrollAll(endpoint: Endpoint.sourcesV2),
         throwsA(isA<NewsdataValidationException>()),
       );
+    });
+  });
+
+  group('v2 count paging', () {
+    const countPage1 = '{"status":"success","total_results":4352,"results":['
+        '{"date_time":"2026-11-29T15:00:00Z","count":16},'
+        '{"date_time":"2026-11-29T16:00:00Z","count":21},'
+        '{"date_time":"2026-11-29T17:00:00Z","count":9}'
+        '],"next_page":"1795784400000000000"}';
+    const countPage2 = '{"status":"success","total_results":4352,"results":['
+        '{"date_time":"2026-11-29T18:00:00Z","count":30},'
+        '{"date_time":"2026-11-29T19:00:00Z","count":12}'
+        '],"next_page":null}';
+    const allDateTimes = [
+      '2026-11-29T15:00:00Z',
+      '2026-11-29T16:00:00Z',
+      '2026-11-29T17:00:00Z',
+      '2026-11-29T18:00:00Z',
+      '2026-11-29T19:00:00Z',
+    ];
+
+    late List<http.Request> requests;
+    late NewsDataApiClient client;
+
+    setUp(() {
+      requests = [];
+      final mock = MockClient((req) async {
+        requests.add(req);
+        final page = req.url.queryParameters['page'];
+        return jsonResponse(200, page == null ? countPage1 : countPage2);
+      });
+      client = NewsDataApiClient(
+        apiKey: 'key',
+        httpClient: mock,
+        paginationDelay: Duration.zero,
+      );
+    });
+
+    test('scrollAll concatenates every page of per-interval counts', () async {
+      final merged = await client.scrollAll(
+        endpoint: Endpoint.countNewsV2,
+        params: {'q': 'bitcoin', 'interval': 'hour'},
+      );
+
+      final buckets = merged.rawResults as List;
+      expect(buckets, hasLength(5));
+      expect(
+        buckets.map((b) => (b as Map)['date_time']).toList(),
+        allDateTimes,
+      );
+      expect(buckets.map((b) => (b as Map)['count']).toList(),
+          [16, 21, 9, 30, 12]);
+      expect(merged.totalResults, 4352);
+      expect(merged.aggregate, isNull);
+
+      expect(requests, hasLength(2));
+      expect(requests[1].url.path, '/api/2/count/news');
+      expect(requests[1].url.queryParameters['page'], '1795784400000000000');
+    });
+
+    test('scrollAll caps per-interval counts at maxResults', () async {
+      final merged = await client.scrollAll(
+        endpoint: Endpoint.countNewsV2,
+        params: {'q': 'bitcoin', 'interval': 'hour'},
+        maxResults: 4,
+      );
+
+      final buckets = merged.rawResults as List;
+      expect(
+        buckets.map((b) => (b as Map)['date_time']).toList(),
+        allDateTimes.sublist(0, 4),
+      );
+    });
+
+    test('paginate yields each page of per-interval counts', () async {
+      final sizes = <int>[];
+      await for (final page in client.paginate(
+        endpoint: Endpoint.countNewsV2,
+        params: {'q': 'bitcoin', 'interval': 'hour'},
+      )) {
+        sizes.add((page.rawResults as List).length);
+      }
+      expect(sizes, [3, 2]);
     });
   });
 

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.0
+
+- `scrollAll` and `paginate` throw `NewsdataValidationException`, before any
+  request, for every endpoint that does not page: the sources endpoints and
+  the three WebSocket endpoints (the WebSocket ones used to send a request).
+  The message now names the endpoint, an unknown one included.
+- `scrollAll(maxResults:)` and `paginate(maxPages:)` reject a value below 1
+  with `NewsdataValidationException` before any request. A `maxResults` of 0
+  used to return the whole first page and a negative one threw a
+  `RangeError`; a `maxPages` of 0 or less used to return the first page.
+- A `sentiment_score` of NaN or infinity is rejected with
+  `NewsdataValidationException` instead of being sent; a score given as a
+  string is sent without surrounding whitespace.
+- Documentation: the README and examples use API v2 first, count methods
+  are described as per-interval counts, and "real-time" now refers only to
+  the WebSocket stream. The examples print a short message and exit with
+  status 1 when the key is missing or a request fails.
+
 ## 0.4.0
 
 - Fixed: the API key no longer appears in error messages, their `cause` or
