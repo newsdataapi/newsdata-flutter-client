@@ -15,12 +15,11 @@ const String planNoticePrefix = 'ONLY AVAILABLE IN';
 /// data.
 ///
 /// The notice arrives in the field itself, so a withheld list field holds the
-/// single notice string and a withheld sentiment carries it in
-/// [ArticleV2Sentiment.label]:
+/// single notice string:
 ///
 /// ```dart
-/// if (a.country.length == 1 && isPlanNotice(a.country.first)) {
-///   // the plan does not include country tagging
+/// if (a.ai.region.length == 1 && isPlanNotice(a.ai.region.first)) {
+///   // the plan does not include AI region (Corporate plan only)
 /// }
 /// ```
 bool isPlanNotice(String? value) {
@@ -269,14 +268,14 @@ class ArticleV2Ai {
 /// later is still decoded; the keys today are `"negative"`, `"neutral"` and
 /// `"positive"`.
 ///
-/// When your plan does not include sentiment, the API sends its notice string
-/// in place of the object. It is decoded into [label] with an empty score,
-/// where [isPlanNotice] recognises it.
+/// If the API sends its "not in your plan" notice string in place of the
+/// object, it is decoded into [label] with an empty score, where
+/// [isPlanNotice] recognises it.
 class ArticleV2Sentiment {
   const ArticleV2Sentiment({this.label, this.score = const {}});
 
-  /// Decode the raw `ai.sentiment` value: the sentiment object, or the bare
-  /// notice string the API sends when the plan does not include sentiment.
+  /// Decode the raw `ai.sentiment` value: the sentiment object, or a bare
+  /// notice string sent in its place.
   factory ArticleV2Sentiment.fromJson(dynamic value) {
     if (value is String) {
       return ArticleV2Sentiment(label: value);
@@ -310,9 +309,9 @@ class ArticleV2Sentiment {
 /// single string.
 ///
 /// The v2 list fields (`country`, `keyword`, `ai.tag`, ...) are JSON arrays,
-/// but the API replaces the whole field with one "not in your plan" notice
-/// string when the plan does not include it. This yields a one-element list in
-/// that case, which [isPlanNotice] recognises.
+/// but the API replaces a field the plan does not include (such as `ai.region`
+/// outside the Corporate plan) with one "not in your plan" notice string. This
+/// yields a one-element list in that case, which [isPlanNotice] recognises.
 List<String> stringListOf(dynamic value) {
   if (value is List) {
     return value

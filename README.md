@@ -159,10 +159,11 @@ narrowest place to the widest (`"mumbai,maharashtra,india"`), so do not split
 them on commas.
 
 A field your plan does not include arrives as the API's notice string in place
-of the data (`"ONLY AVAILABLE IN PAID PLANS"`). Decoding tolerates it — a list
-field holds the single notice, and a withheld sentiment carries it in
-`ai.sentiment.label` — and `isPlanNotice(value)` tells it apart from real
-data.
+of the data: `ai.region` and `ai.organization` outside the Corporate plan
+(`"ONLY AVAILABLE IN CORPORATE PLANS"`), and `ai.summary` and `content` on
+plans without them (`"ONLY AVAILABLE IN PAID PLANS"`). Decoding tolerates it —
+a list field holds the single notice — and `isPlanNotice(value)` tells it
+apart from real data.
 
 ### v1
 
