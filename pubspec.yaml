@@ -3,7 +3,7 @@ description: >-
   Official Dart/Flutter client for the Newsdata.io News API: latest,
   historical, crypto & market news plus real-time streams, with retries,
   pagination and typed errors.
-version: 0.5.0
+version: 0.6.0
 homepage: https://newsdata.io
 repository: https://github.com/newsdataapi/newsdata-flutter-client
 issue_tracker: https://github.com/newsdataapi/newsdata-flutter-client/issues
