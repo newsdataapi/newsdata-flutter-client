@@ -21,18 +21,18 @@ NewsDataApiClient recordingClient(
     );
 
 void main() {
-  group('websocketRegister', () {
-    test('accepts a rawQuery and still sends news_type=news', () async {
+  group('websocketRegisterNews', () {
+    test('accepts a rawQuery and sends it to the news endpoint', () async {
       final requests = <Uri>[];
       final client = recordingClient(requests,
           body: '{"status":"success","results":{"registration_id":"r1"}}');
 
-      await client.websocketRegister(rawQuery: 'q=bitcoin&language=en');
+      await client.websocketRegisterNews(rawQuery: 'q=bitcoin&language=en');
 
+      expect(requests.single.path, '/api/2/websocket/register/news');
       expect(requests.single.queryParameters, {
         'q': 'bitcoin',
         'language': 'en',
-        'news_type': 'news',
         'apikey': 'key',
       });
     });
@@ -41,7 +41,71 @@ void main() {
       final requests = <Uri>[];
       await expectLater(
         recordingClient(requests)
-            .websocketRegister(rawQuery: 'q=x&news_type=crypto'),
+            .websocketRegisterNews(rawQuery: 'q=x&news_type=crypto'),
+        throwsA(isA<NewsdataValidationException>()
+            .having((e) => e.param, 'param', 'news_type')),
+      );
+      expect(requests, isEmpty);
+    });
+
+    for (final (raw, param) in [
+      ('q=earnings&market_id=aapl-us-vy', 'market_id'),
+      ('news_type=market&q=earnings', 'news_type'),
+    ]) {
+      test('rejects $param in a rawQuery before any request', () async {
+        final requests = <Uri>[];
+        await expectLater(
+          recordingClient(requests).websocketRegisterNews(rawQuery: raw),
+          throwsA(isA<NewsdataValidationException>()
+              .having((e) => e.param, 'param', param)),
+        );
+        expect(requests, isEmpty);
+      });
+    }
+  });
+
+  group('websocketRegisterMarket', () {
+    test('accepts a rawQuery and sends it to the market endpoint', () async {
+      final requests = <Uri>[];
+      final client = recordingClient(requests,
+          body: '{"status":"success","results":{"registration_id":"r2"}}');
+
+      await client.websocketRegisterMarket(
+          rawQuery: 'q=earnings&market_id=aapl-us-vy');
+
+      expect(requests.single.path, '/api/2/websocket/register/market');
+      expect(requests.single.queryParameters, {
+        'q': 'earnings',
+        'market_id': 'aapl-us-vy',
+        'apikey': 'key',
+      });
+    });
+
+    for (final (raw, param) in [
+      ('q=earnings&category=business', 'category'),
+      ('q=earnings&exclude_category=sports', 'exclude_category'),
+      ('q=earnings&region=london', 'region'),
+      ('news_type=news&q=earnings', 'news_type'),
+    ]) {
+      test('rejects $param in a rawQuery before any request', () async {
+        final requests = <Uri>[];
+        await expectLater(
+          recordingClient(requests).websocketRegisterMarket(rawQuery: raw),
+          throwsA(isA<NewsdataValidationException>()
+              .having((e) => e.param, 'param', param)),
+        );
+        expect(requests, isEmpty);
+      });
+    }
+  });
+
+  group('websocketRegister (deprecated)', () {
+    test('rejects a news_type in a rawQuery before any request', () async {
+      final requests = <Uri>[];
+      final client = recordingClient(requests);
+      await expectLater(
+        // ignore: deprecated_member_use_from_same_package
+        client.websocketRegister(rawQuery: 'q=x&news_type=news'),
         throwsA(isA<NewsdataValidationException>()
             .having((e) => e.param, 'param', 'news_type')),
       );

@@ -89,7 +89,8 @@ class NewsdataResponse {
   }
 
   /// `rawResults` decoded as a map — the shape a v1 count returns when called
-  /// without an interval, and the shape of the `websocketRegister` response.
+  /// without an interval, and the shape of the `websocketRegisterNews` /
+  /// `websocketRegisterMarket` response.
   /// Returns null when `rawResults` is not a map, as on every v2 count
   /// response; read those through [totalResults] and [rawResults].
   Map<String, dynamic>? get aggregate {

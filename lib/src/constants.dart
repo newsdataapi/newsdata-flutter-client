@@ -28,7 +28,14 @@ abstract class Endpoint {
   static const String countCryptoV2 = 'count_crypto_v2';
 
   // The real-time service is v2 only.
-  static const String websocketRegister = 'websocket_register';
+  static const String websocketRegisterNews = 'websocket_register_news';
+  static const String websocketRegisterMarket = 'websocket_register_market';
+
+  /// Deprecated: use [websocketRegisterNews] instead. This identifier will be
+  /// removed in a future release.
+  @Deprecated('Use Endpoint.websocketRegisterNews instead. '
+      'Endpoint.websocketRegister will be removed in a future release.')
+  static const String websocketRegister = websocketRegisterNews;
   static const String websocketFetch = 'websocket_fetch';
   static const String websocketDelete = 'websocket_delete';
 }
@@ -50,23 +57,22 @@ const int sizeMax = 50;
 
 /// HTTP method per endpoint; anything absent is a GET.
 const Map<String, String> endpointMethods = {
-  'websocket_register': 'POST',
+  'websocket_register_news': 'POST',
+  'websocket_register_market': 'POST',
   'websocket_delete': 'DELETE',
 };
 
 /// Endpoints whose success envelope may carry no `results` field, so they are
 /// exempt from the results-present check applied to the news endpoints.
 const Set<String> resultsOptional = {
-  'websocket_register',
+  'websocket_register_news',
+  'websocket_register_market',
   'websocket_fetch',
   'websocket_delete',
 };
 
 /// Real-time WebSocket endpoint.
 const String wsBaseUrl = 'wss://ws.newsdata.io/ws/event';
-
-/// The feed a registered query matches against; only news so far.
-const String wsNewsType = 'news';
 
 /// Close code the server uses for a permanent connection rejection.
 const int wsPolicyViolation = 1008;
@@ -100,7 +106,8 @@ const Map<String, String> endpointPaths = {
   'count_market_v2': '2/count/market',
   'count_crypto_v2': '2/count/crypto',
   // The real-time service is v2 only.
-  'websocket_register': '2/websocket/register',
+  'websocket_register_news': '2/websocket/register/news',
+  'websocket_register_market': '2/websocket/register/market',
   'websocket_fetch': '2/websocket/fetch',
   'websocket_delete': '2/websocket/delete',
 };
@@ -597,10 +604,9 @@ const Map<String, Set<String>> filters = {
 
   // Real-time query registration. The real-time service is v2 only, so these
   // are the v2 filter names. No date or paging filters apply — a registered
-  // query matches news as it is published. `news_type` is not accepted from
-  // the caller: websocketRegister adds it after validation (so it also works
-  // with rawQuery).
-  'websocket_register': {
+  // query matches news as it is published. The endpoint selects the feed:
+  // this is the news set.
+  'websocket_register_news': {
     'q',
     'q_in_title',
     'q_in_meta',
@@ -623,6 +629,34 @@ const Map<String, Set<String>> filters = {
     'sentiment_score',
     'region',
     'organization',
+    'creator',
+    'datatype',
+    'exclude_field',
+  },
+
+  // Market query registration (websocketRegisterMarket): the news set above
+  // minus category, exclude_category and region, plus market_id.
+  'websocket_register_market': {
+    'q',
+    'q_in_title',
+    'q_in_meta',
+    'country',
+    'exclude_country',
+    'language',
+    'exclude_language',
+    'source_url',
+    'exclude_source_url',
+    'source_priority',
+    'timezone',
+    'content',
+    'image',
+    'video',
+    'remove_duplicate',
+    'tag',
+    'sentiment',
+    'sentiment_score',
+    'organization',
+    'market_id',
     'creator',
     'datatype',
     'exclude_field',

@@ -423,7 +423,8 @@ void main() {
     const notPageable = [
       Endpoint.sources,
       Endpoint.sourcesV2,
-      Endpoint.websocketRegister,
+      Endpoint.websocketRegisterNews,
+      Endpoint.websocketRegisterMarket,
       Endpoint.websocketFetch,
       Endpoint.websocketDelete,
     ];

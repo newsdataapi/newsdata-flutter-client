@@ -83,7 +83,9 @@ on v1).
 | `client.countNewsV2(...)` | `/2/count/news` | News counts per time interval |
 | `client.countMarketV2(...)` | `/2/count/market` | Market counts per time interval |
 | `client.countCryptoV2(...)` | `/2/count/crypto` | Crypto counts per time interval |
-| `client.websocketRegister(...)` | `/2/websocket/register` | Register a real-time query |
+| `client.websocketRegisterNews(...)` | `/2/websocket/register/news` | Register a real-time news query |
+| `client.websocketRegisterMarket(...)` | `/2/websocket/register/market` | Register a real-time market news query (needs market access) |
+| `client.websocketRegister(...)` | `/2/websocket/register/news` | Deprecated: use `websocketRegisterNews` (or `websocketRegisterMarket` for market news) |
 | `client.websocketFetch()` | `/2/websocket/fetch` | List registered queries |
 | `client.websocketDelete(id)` | `/2/websocket/delete` | Delete a registered query |
 
@@ -187,8 +189,8 @@ any request.
 ## Pagination
 
 Two helpers, for the news and count endpoints. The sources endpoints
-(`sourcesV2`, `sources`) and the WebSocket ones (`websocketRegister`,
-`websocketFetch`, `websocketDelete`) do not page: both helpers throw
+(`sourcesV2`, `sources`) and the WebSocket ones (`websocketRegisterNews`,
+`websocketRegisterMarket`, `websocketFetch`, `websocketDelete`) do not page: both helpers throw
 `NewsdataValidationException` for them before any request, as in
 `scrollAll is not supported for the sources_v2 endpoint`.
 
@@ -263,20 +265,41 @@ The real-time service is part of API v2. Register a query first — the returned
 `registration_id` identifies it from then on:
 
 ```dart
-final registered = await client.websocketRegister(q: 'bitcoin', language: ['en']);
+final registered = await client.websocketRegisterNews(q: 'bitcoin', language: ['en']);
 final registrationId = registered.aggregate!['registration_id'] as String;
 ```
 
-`websocketRegister` takes the same filter parameters as `newsV2` (`q`,
+`websocketRegisterNews` takes the same filter parameters as `newsV2` (`q`,
 `qInTitle`, `country`, `excludeCountry`, `sourceUrl`, `content`,
 `excludeField`, `timezone`, …) — the date, paging and sorting filters, `id` and
-`url` don't apply to a standing query. Registering an identical query twice
-throws `NewsdataApiException` with `statusCode` 409; the existing id is in the
-response body.
+`url` don't apply to a standing query.
+
+For financial-market news, `websocketRegisterMarket` takes the filters of
+`marketV2` the same way — `marketId` included (listing ids such as
+`aapl-us-vy`). It has no `category`, `excludeCategory` or `region` parameter,
+and a `rawQuery` carrying `category`, `exclude_category` or `region` throws
+`NewsdataValidationException` before any request. It needs market access on
+your plan; without it the server answers 403, which throws
+`NewsdataAuthException`:
+
+```dart
+final market = await client.websocketRegisterMarket(
+  marketId: ['aapl-us-vy', 'msft-us-vy'],
+);
+final marketRegistrationId = market.aggregate!['registration_id'] as String;
+```
+
+The original `websocketRegister` still registers a news query exactly as
+`websocketRegisterNews` does, with the same parameters, but it is deprecated
+(`@Deprecated`, so the analyzer reports each call) and will be removed in a
+future release.
+
+Registering an identical query twice throws `NewsdataApiException` with
+`statusCode` 409; the existing id is in the response body.
 
 `websocketFetch()` lists every registered query: `rawResults` is a list with
-one entry per query, carrying its `registration_id`, the filters it was
-registered with (`query`), how many devices are streaming it now
+one entry per query, carrying its `registration_id`, its `stream_type` (`news`
+or `market`), the filters it was registered with (`query`), how many devices are streaming it now
 (`active_clients`) and when one last connected (`last_used`, UTC).
 `websocketDelete(id)` removes one. Once every registration the plan allows is
 in use, registering another throws a 429 `NewsdataRateLimitException` carrying
@@ -285,7 +308,9 @@ registration frees a slot.
 
 Then stream. Each response carries `status`, `total_results` and its results
 (read through `status`, `totalResults` and `rawResults`), and its articles use
-the v2 layout, so decode them with `articlesV2`:
+the v2 layout, so decode them with `articlesV2`. A market registration's
+articles use the `marketV2` layout: `ArticleV2.marketId` and `ArticleV2.ticker`
+are set, and there is no `category` or `ai.region`:
 
 ```dart
 final ws = NewsDataApiWebSocket(client);
@@ -301,21 +326,27 @@ Break out of the loop, cancel the subscription, or call `ws.close()` to stop;
 the connection is closed at once either way, even while no news arrives. Each
 `stream()` call has its own connection; `ws.close()` ends all of them.
 
+`NEWSDATA_API_KEY=… dart run example/websocket_example.dart` registers a demo
+news query and streams it until Ctrl-C; set `NEWSDATA_WS_TYPE=market` for a
+market query instead.
+
 Transient drops (network errors, server restarts, abnormal closes) are
 reconnected automatically with a capped exponential backoff, which resets once
 the server accepts a connection. Pass `reconnect: false` to stop on the first
 disconnect instead: any close other than a normal one (1000, 1001) then throws
 `NewsdataWebSocketException`. A permanent rejection — bad API key or unknown
-`registration_id`, exhausted API credits, or too many simultaneous devices —
-throws `NewsdataWebSocketAuthException` and is **not** retried.
+`registration_id`, missing market access (for a market registration),
+exhausted API credits, or too many simultaneous devices — throws
+`NewsdataWebSocketAuthException` and is **not** retried.
 
 When it refuses a connection, the server accepts the handshake, sends one error
 response — `{"status":"error","results":{"message":"…","code":"…"}}` — and
 closes. That response is never emitted as news: it becomes the exception, whose
 `message` is the server's explanation, `code` its error code and `responseBody`
 the response itself. Close code **1008** is permanent; its reason is the bare
-code: `Unauthorized` or `InvalidRequest` (bad key or unknown
-`registration_id`), `ApiLimitExceeded` or `ApiKeyLimitExceeded` (credits used
+code: `Unauthorized` or `InvalidRequest` (bad key, unknown
+`registration_id`, or no market access for a market registration),
+`ApiLimitExceeded` or `ApiKeyLimitExceeded` (credits used
 up), `DeviceLimitExceeded` (more than 5 devices on one `registration_id`).
 Every other close code — `1011` (server error) and `1013` (the client read too
 slowly) included — is transient and reconnects.

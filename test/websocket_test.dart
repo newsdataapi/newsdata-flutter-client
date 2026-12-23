@@ -3,8 +3,7 @@ import 'dart:async';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:newsdataapi/newsdataapi.dart';
-import 'package:newsdataapi/src/constants.dart'
-    show endpointPaths, filters, wsNewsType;
+import 'package:newsdataapi/src/constants.dart' show endpointPaths, filters;
 import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -123,6 +122,168 @@ NewsDataApiClient clientWith([http.Client? httpClient]) => NewsDataApiClient(
           MockClient((_) async => jsonResponse(200, '{"status":"success"}')),
     );
 
+/// The parameter list of a news registration method.
+typedef NewsRegister = Future<NewsdataResponse> Function({
+  String? q,
+  String? qInTitle,
+  String? qInMeta,
+  List<String>? country,
+  List<String>? excludeCountry,
+  List<String>? category,
+  List<String>? excludeCategory,
+  List<String>? language,
+  List<String>? excludeLanguage,
+  List<String>? sourceUrl,
+  List<String>? excludeSourceUrl,
+  String? sourcePriority,
+  String? timezone,
+  bool? content,
+  bool? image,
+  bool? video,
+  bool? removeDuplicate,
+  List<String>? tag,
+  String? sentiment,
+  double? sentimentScore,
+  List<String>? region,
+  List<String>? organization,
+  List<String>? creator,
+  List<String>? dataType,
+  List<String>? excludeField,
+  String? rawQuery,
+});
+
+/// The parameter list of a market registration method.
+typedef MarketRegister = Future<NewsdataResponse> Function({
+  String? q,
+  String? qInTitle,
+  String? qInMeta,
+  List<String>? country,
+  List<String>? excludeCountry,
+  List<String>? language,
+  List<String>? excludeLanguage,
+  List<String>? sourceUrl,
+  List<String>? excludeSourceUrl,
+  String? sourcePriority,
+  String? timezone,
+  bool? content,
+  bool? image,
+  bool? video,
+  bool? removeDuplicate,
+  List<String>? tag,
+  String? sentiment,
+  double? sentimentScore,
+  List<String>? organization,
+  List<String>? marketId,
+  List<String>? creator,
+  List<String>? dataType,
+  List<String>? excludeField,
+  String? rawQuery,
+});
+
+/// The request paths of the two registration endpoints.
+const String newsRegisterPath = '/api/2/websocket/register/news';
+const String marketRegisterPath = '/api/2/websocket/register/market';
+
+/// A client that records the query of every request it sends. A request to
+/// any path other than [path] gets a 404, so the call fails.
+NewsDataApiClient recordingClient(
+  List<Map<String, String>> queries, {
+  String path = newsRegisterPath,
+}) =>
+    NewsDataApiClient(
+      apiKey: 'key',
+      httpClient: MockClient((req) async {
+        if (req.url.path != path) {
+          return jsonResponse(
+            404,
+            '{"status":"error","results":'
+            '{"message":"unexpected path ${req.url.path}"}}',
+          );
+        }
+        queries.add(req.url.queryParameters);
+        return jsonResponse(
+          200,
+          '{"status":"success","results":{"registration_id":"reg-1"}}',
+        );
+      }),
+    );
+
+/// Calls the news method [pick] returns with every one of its parameters,
+/// spread over calls that pass validation, and returns the queries sent.
+Future<List<Map<String, String>>> newsParamQueries(
+    NewsRegister Function(NewsDataApiClient client) pick) async {
+  final queries = <Map<String, String>>[];
+  final register = pick(recordingClient(queries));
+  await register(
+    q: 'bitcoin',
+    country: ['us'],
+    category: ['business'],
+    language: ['en'],
+    sourceUrl: ['a.com'],
+    sourcePriority: 'top',
+    timezone: 'UTC',
+    content: true,
+    image: false,
+    video: true,
+    removeDuplicate: true,
+    tag: ['economy'],
+    sentiment: 'positive',
+    sentimentScore: 0.5,
+    region: ['london'],
+    organization: ['acme'],
+    creator: ['jane'],
+    dataType: ['news'],
+    excludeField: ['content'],
+  );
+  await register(
+    qInTitle: 'pizza',
+    excludeCountry: ['gb'],
+    excludeCategory: ['sports'],
+    excludeLanguage: ['fr'],
+    excludeSourceUrl: ['b.com'],
+  );
+  await register(qInMeta: 'crypto');
+  await register(rawQuery: 'q=raw&language=de');
+  return queries;
+}
+
+/// Calls the market method [pick] returns with every one of its parameters,
+/// spread over calls that pass validation, and returns the queries sent.
+Future<List<Map<String, String>>> marketParamQueries(
+    MarketRegister Function(NewsDataApiClient client) pick) async {
+  final queries = <Map<String, String>>[];
+  final register = pick(recordingClient(queries, path: marketRegisterPath));
+  await register(
+    q: 'earnings',
+    country: ['us'],
+    language: ['en'],
+    sourceUrl: ['a.com'],
+    sourcePriority: 'top',
+    timezone: 'UTC',
+    content: true,
+    image: false,
+    video: true,
+    removeDuplicate: true,
+    tag: ['economy'],
+    sentiment: 'positive',
+    sentimentScore: 0.5,
+    organization: ['apple'],
+    marketId: ['aapl-us-vy', 'msft-us-vy'],
+    creator: ['jane'],
+    dataType: ['news'],
+    excludeField: ['content'],
+  );
+  await register(
+    qInTitle: 'apple',
+    excludeCountry: ['gb'],
+    excludeLanguage: ['fr'],
+    excludeSourceUrl: ['b.com'],
+  );
+  await register(qInMeta: 'shares');
+  await register(rawQuery: 'q=raw&market_id=aapl-us-vy');
+  return queries;
+}
+
 void main() {
   group('NewsDataApiWebSocket.stream', () {
     test('yields each response as it arrives', () async {
@@ -175,6 +336,31 @@ void main() {
       }
 
       expect(seen, ['one'], reason: 'malformed frame should be skipped');
+    });
+
+    test('decodes a market registration article', () async {
+      final f = fakeConnector((c) {
+        c.open();
+        c.send('{"status":"success","total_results":1,"results":[{'
+            '"id":"m1","title":"Apple shares rise",'
+            '"market_id":["aapl-us-vy"],"ticker":["AAPL"],'
+            '"ai":{"summary":"up","organization":["apple"]}}]}');
+      });
+      final ws = NewsDataApiWebSocket(clientWith(),
+          connect: f.connect, reconnect: false);
+
+      final articles = <ArticleV2>[];
+      await for (final response in ws.stream('reg-m')) {
+        articles.addAll(response.articlesV2);
+        break;
+      }
+
+      final a = articles.single;
+      expect(a.id, 'm1');
+      expect(a.marketId, ['aapl-us-vy']);
+      expect(a.ticker, ['AAPL']);
+      expect(a.category, isEmpty);
+      expect(a.ai.region, isEmpty);
     });
 
     test('close code 1008 is a permanent rejection and is not retried',
@@ -283,7 +469,8 @@ void main() {
   });
 
   group('query management', () {
-    test('websocketRegister POSTs and injects news_type=news', () async {
+    test('websocketRegisterNews POSTs to the news endpoint without news_type',
+        () async {
       http.Request? captured;
       final mock = MockClient((req) async {
         captured = req;
@@ -294,13 +481,137 @@ void main() {
       });
       final client = clientWith(mock);
 
-      final resp = await client.websocketRegister(q: 'bitcoin');
+      final resp = await client.websocketRegisterNews(q: 'bitcoin');
 
       expect(captured!.method, 'POST');
-      expect(captured!.url.queryParameters['news_type'], 'news');
+      expect(captured!.url.path, newsRegisterPath);
       expect(captured!.url.queryParameters['q'], 'bitcoin');
-      expect(captured!.url.path, contains('websocket/register'));
+      expect(captured!.url.queryParameters, isNot(contains('news_type')));
       expect(resp.aggregate!['registration_id'], 'reg-9');
+    });
+
+    test(
+        'websocketRegisterMarket POSTs to the market endpoint without '
+        'news_type', () async {
+      http.Request? captured;
+      final mock = MockClient((req) async {
+        captured = req;
+        return jsonResponse(
+          200,
+          '{"status":"success","results":{"registration_id":"reg-10"}}',
+        );
+      });
+      final client = clientWith(mock);
+
+      final resp = await client.websocketRegisterMarket(
+        marketId: ['aapl-us-vy', 'msft-us-vy'],
+      );
+
+      expect(captured!.method, 'POST');
+      expect(captured!.url.path, marketRegisterPath);
+      expect(
+        captured!.url.queryParameters['market_id'],
+        'aapl-us-vy,msft-us-vy',
+      );
+      expect(captured!.url.queryParameters, isNot(contains('news_type')));
+      expect(resp.aggregate!['registration_id'], 'reg-10');
+    });
+
+    test('the news method maps every parameter to its API name', () async {
+      final queries = await newsParamQueries((c) => c.websocketRegisterNews);
+
+      expect(queries, [
+        {
+          'q': 'bitcoin',
+          'country': 'us',
+          'category': 'business',
+          'language': 'en',
+          'source_url': 'a.com',
+          'source_priority': 'top',
+          'timezone': 'UTC',
+          'content': '1',
+          'image': '0',
+          'video': '1',
+          'remove_duplicate': '1',
+          'tag': 'economy',
+          'sentiment': 'positive',
+          'sentiment_score': '0.5',
+          'region': 'london',
+          'organization': 'acme',
+          'creator': 'jane',
+          'datatype': 'news',
+          'exclude_field': 'content',
+          'apikey': 'key',
+        },
+        {
+          'q_in_title': 'pizza',
+          'exclude_country': 'gb',
+          'exclude_category': 'sports',
+          'exclude_language': 'fr',
+          'exclude_source_url': 'b.com',
+          'apikey': 'key',
+        },
+        {'q_in_meta': 'crypto', 'apikey': 'key'},
+        {'q': 'raw', 'language': 'de', 'apikey': 'key'},
+      ]);
+    });
+
+    test('the market method maps every parameter to its API name', () async {
+      MarketRegister pick(NewsDataApiClient c) => c.websocketRegisterMarket;
+      final queries = await marketParamQueries(pick);
+
+      expect(queries, [
+        {
+          'q': 'earnings',
+          'country': 'us',
+          'language': 'en',
+          'source_url': 'a.com',
+          'source_priority': 'top',
+          'timezone': 'UTC',
+          'content': '1',
+          'image': '0',
+          'video': '1',
+          'remove_duplicate': '1',
+          'tag': 'economy',
+          'sentiment': 'positive',
+          'sentiment_score': '0.5',
+          'organization': 'apple',
+          'market_id': 'aapl-us-vy,msft-us-vy',
+          'creator': 'jane',
+          'datatype': 'news',
+          'exclude_field': 'content',
+          'apikey': 'key',
+        },
+        {
+          'q_in_title': 'apple',
+          'exclude_country': 'gb',
+          'exclude_language': 'fr',
+          'exclude_source_url': 'b.com',
+          'apikey': 'key',
+        },
+        {'q_in_meta': 'shares', 'apikey': 'key'},
+        {'q': 'raw', 'market_id': 'aapl-us-vy', 'apikey': 'key'},
+      ]);
+    });
+
+    test('the WebSocket class forwards every news parameter', () async {
+      NewsRegister viaWs(NewsDataApiClient c) =>
+          NewsDataApiWebSocket(c).websocketRegisterNews;
+
+      expect(
+        await newsParamQueries(viaWs),
+        await newsParamQueries((c) => c.websocketRegisterNews),
+      );
+    });
+
+    test('the WebSocket class forwards every market parameter', () async {
+      MarketRegister viaWs(NewsDataApiClient c) =>
+          NewsDataApiWebSocket(c).websocketRegisterMarket;
+
+      expect(
+        await marketParamQueries(viaWs),
+        await marketParamQueries((c) => c.websocketRegisterMarket),
+      );
     });
 
     test('websocketFetch uses GET', () async {
@@ -352,20 +663,28 @@ void main() {
   });
 
   // The real-time service moved to API version 2: the management endpoints sit
-  // under /2/, news_type names the v2 news feed, and a registration takes the
-  // v2 filter vocabulary only.
+  // under /2/, news and market queries register at their own endpoints, and a
+  // registration takes the v2 filter vocabulary only.
   group('API version 2', () {
     test('the management endpoints are under API version 2', () {
-      expect(endpointPaths['websocket_register'], '2/websocket/register');
-      expect(endpointPaths['websocket_fetch'], '2/websocket/fetch');
-      expect(endpointPaths['websocket_delete'], '2/websocket/delete');
+      expect(
+        endpointPaths[Endpoint.websocketRegisterNews],
+        '2/websocket/register/news',
+      );
+      expect(
+        endpointPaths[Endpoint.websocketRegisterMarket],
+        '2/websocket/register/market',
+      );
+      expect(endpointPaths[Endpoint.websocketFetch], '2/websocket/fetch');
+      expect(endpointPaths[Endpoint.websocketDelete], '2/websocket/delete');
     });
 
-    test('news_type names the v2 news feed', () {
-      expect(wsNewsType, 'news');
+    test('the deprecated register identifier names the news endpoint', () {
+      // ignore: deprecated_member_use_from_same_package
+      expect(Endpoint.websocketRegister, Endpoint.websocketRegisterNews);
     });
 
-    test('websocketRegister sends the v2 filter names', () async {
+    test('websocketRegisterNews sends the v2 filter names', () async {
       http.Request? captured;
       final mock = MockClient((req) async {
         captured = req;
@@ -375,7 +694,7 @@ void main() {
         );
       });
 
-      await clientWith(mock).websocketRegister(
+      await clientWith(mock).websocketRegisterNews(
         qInMeta: 'crypto',
         excludeCountry: ['us'],
         sourceUrl: ['bbc.com'],
@@ -396,7 +715,7 @@ void main() {
     });
 
     test('the register filter set drops the v1 names', () {
-      final registerFilters = filters['websocket_register']!;
+      final registerFilters = filters[Endpoint.websocketRegisterNews]!;
       for (final name in [
         'qintitle',
         'qinmeta',
@@ -420,21 +739,54 @@ void main() {
       }
     });
 
-    test('websocketRegister rejects a v1 name passed through rawQuery', () {
+    test('the market filter set is the news set without the news-only names',
+        () {
+      final news = filters[Endpoint.websocketRegisterNews]!;
+      final market = filters[Endpoint.websocketRegisterMarket]!;
+
+      expect(market, hasLength(23));
+      expect(market.difference(news), {'market_id'});
       expect(
-        () => clientWith().websocketRegister(rawQuery: 'qInTitle=pizza'),
+        news.difference(market),
+        {'category', 'exclude_category', 'region'},
+      );
+    });
+
+    test('websocketRegisterNews rejects a v1 name passed through rawQuery', () {
+      expect(
+        () => clientWith().websocketRegisterNews(rawQuery: 'qInTitle=pizza'),
         throwsA(isA<NewsdataValidationException>()),
       );
     });
 
-    test('websocketRegister keeps the v2 source_url mutex group', () {
+    test('websocketRegisterNews keeps the v2 source_url mutex group', () {
       expect(
-        () => clientWith().websocketRegister(
+        () => clientWith().websocketRegisterNews(
           sourceUrl: ['a.com'],
           excludeSourceUrl: ['b.com'],
         ),
         throwsA(isA<NewsdataValidationException>()),
       );
+    });
+
+    test('websocketRegisterMarket keeps the mutex and sentiment rules',
+        () async {
+      final queries = <Map<String, String>>[];
+      final client = recordingClient(queries, path: marketRegisterPath);
+
+      await expectLater(
+        client.websocketRegisterMarket(
+          sourceUrl: ['a.com'],
+          excludeSourceUrl: ['b.com'],
+        ),
+        throwsA(isA<NewsdataValidationException>()),
+      );
+      await expectLater(
+        client.websocketRegisterMarket(q: 'x', sentimentScore: 50),
+        throwsA(isA<NewsdataValidationException>()
+            .having((e) => e.param, 'param', 'sentiment_score')),
+      );
+      expect(queries, isEmpty);
     });
 
     test('websocketFetch returns one flat entry per registered query',
@@ -443,7 +795,7 @@ void main() {
             200,
             '{"status":"success","total_results":1,"results":[{'
             '"registration_id":"reg-9","active_clients":2,'
-            '"last_used":"2026-11-20T10:15:00Z","news_type":"news",'
+            '"last_used":"2026-11-20T10:15:00Z","stream_type":"news",'
             '"query":{"q":"pizza"}}]}',
           ));
 
@@ -456,6 +808,25 @@ void main() {
       expect(entry['registration_id'], 'reg-9');
       expect(entry['active_clients'], 2);
       expect(entry['last_used'], '2026-11-20T10:15:00Z');
+    });
+
+    test('websocketFetch passes the stream_type of each entry through',
+        () async {
+      final mock = MockClient((_) async => jsonResponse(
+            200,
+            '{"status":"success","total_results":2,"results":['
+            '{"registration_id":"reg-1","stream_type":"news","query":{}},'
+            '{"registration_id":"reg-2","stream_type":"market",'
+            '"query":{"market_id":"aapl-us-vy"}}]}',
+          ));
+
+      final resp = await clientWith(mock).websocketFetch();
+
+      final types = [
+        for (final entry in resp.rawResults as List<dynamic>)
+          (entry as Map<String, dynamic>)['stream_type'],
+      ];
+      expect(types, ['news', 'market']);
     });
 
     // RegistrationLimitExceeded means every registration slot the plan allows
@@ -479,7 +850,7 @@ void main() {
       );
 
       await expectLater(
-        client.websocketRegister(q: 'x'),
+        client.websocketRegisterNews(q: 'x'),
         throwsA(
           allOf(
             isA<NewsdataRateLimitException>(),
@@ -489,6 +860,70 @@ void main() {
         ),
       );
       expect(calls, 1, reason: 'a full registration set must not retry');
+    });
+  });
+
+  // websocketRegister is deprecated (an analyzer diagnostic at each call
+  // site) but still registers news exactly as websocketRegisterNews does, at
+  // the news endpoint (recordingClient fails a request to any other path).
+  group('deprecated websocketRegister', () {
+    test('the client method still registers news', () async {
+      final queries = <Map<String, String>>[];
+      final client = recordingClient(queries);
+
+      // ignore: deprecated_member_use_from_same_package
+      await client.websocketRegister(q: 'bitcoin');
+
+      expect(queries.single, {'q': 'bitcoin', 'apikey': 'key'});
+    });
+
+    test('the WebSocket class method still registers news', () async {
+      final queries = <Map<String, String>>[];
+      final ws = NewsDataApiWebSocket(recordingClient(queries));
+
+      // ignore: deprecated_member_use_from_same_package
+      await ws.websocketRegister(q: 'bitcoin');
+
+      expect(queries.single, {'q': 'bitcoin', 'apikey': 'key'});
+    });
+
+    test('the client method forwards every news parameter', () async {
+      // ignore: deprecated_member_use_from_same_package
+      NewsRegister deprecated(NewsDataApiClient c) => c.websocketRegister;
+
+      expect(
+        await newsParamQueries(deprecated),
+        await newsParamQueries((c) => c.websocketRegisterNews),
+      );
+    });
+
+    test('the WebSocket class method forwards every news parameter', () async {
+      NewsRegister deprecated(NewsDataApiClient c) {
+        final ws = NewsDataApiWebSocket(c);
+        // ignore: deprecated_member_use_from_same_package
+        return ws.websocketRegister;
+      }
+
+      expect(
+        await newsParamQueries(deprecated),
+        await newsParamQueries((c) => c.websocketRegisterNews),
+      );
+    });
+
+    test('takes exactly the parameters of the news method', () {
+      final client = clientWith();
+      final ws = NewsDataApiWebSocket(client);
+
+      expect(
+        // ignore: deprecated_member_use_from_same_package
+        client.websocketRegister.runtimeType,
+        client.websocketRegisterNews.runtimeType,
+      );
+      expect(
+        // ignore: deprecated_member_use_from_same_package
+        ws.websocketRegister.runtimeType,
+        ws.websocketRegisterNews.runtimeType,
+      );
     });
   });
 }
