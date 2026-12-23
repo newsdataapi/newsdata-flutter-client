@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.6.0
+
+- New `websocketRegisterNews` and `websocketRegisterMarket` on
+  `NewsDataApiClient` and `NewsDataApiWebSocket`. `websocketRegisterNews`
+  takes the parameters of `websocketRegister` and posts to
+  `/2/websocket/register/news`; `websocketRegisterMarket` registers a
+  financial-market news query at `/2/websocket/register/market`: it takes the
+  same filters without `category`, `excludeCategory` and `region`, plus
+  `marketId`, and needs market access on the plan (a 403 throws
+  `NewsdataAuthException`). The endpoint selects the feed, so no `news_type`
+  is sent. Each method validates against its own parameter list, a `rawQuery`
+  included, and a `news_type` from the caller is rejected before any request.
+- New `Endpoint.websocketRegisterNews` and `Endpoint.websocketRegisterMarket`.
+  `Endpoint.websocketRegister` is deprecated (`@Deprecated`), now names the
+  news endpoint (its value is `websocket_register_news`), and will be removed
+  in a future release.
+- `websocketRegister` is deprecated (`@Deprecated`) on both classes and will
+  be removed in a future release. It still registers a news query exactly as
+  `websocketRegisterNews` does, at `/2/websocket/register/news`. Code analyzed
+  with `--fatal-infos` fails on its call sites until they move to the new
+  methods.
+- A market registration's streamed articles decode through `articlesV2`, with
+  `ArticleV2.marketId` and `ArticleV2.ticker` set and no `category` or
+  `ai.region`. `websocketFetch` entries carry `stream_type` (`news` or
+  `market`).
+
 ## 0.5.0
 
 - `scrollAll` and `paginate` throw `NewsdataValidationException`, before any

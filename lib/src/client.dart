@@ -1070,21 +1070,24 @@ class NewsDataApiClient {
   }
   // ---- real-time query management ---------------------------------------
 
-  /// Register a real-time WebSocket query. POST /2/websocket/register.
+  /// Register a real-time WebSocket query for news.
+  /// POST /2/websocket/register/news.
   ///
   /// The real-time service is v2 only, so this takes the same filter
   /// parameters as [newsV2] (`q`, `qInTitle`, `country`, `excludeCountry`,
   /// `sourceUrl`, `content`, `excludeField`, `timezone`, …) — the date, paging
   /// and sorting filters, `id` and `url` don't apply to a standing query. The
-  /// new query's id is at `results['registration_id']`; pass it to
-  /// `NewsDataApiWebSocket.stream`.
+  /// streamed articles have the [newsV2] layout. The new query's id is at
+  /// `results['registration_id']`; pass it to `NewsDataApiWebSocket.stream`.
   ///
   /// Registering an identical query twice throws [NewsdataApiException] with
   /// `statusCode` 409; the existing id is in the response body. Once every
   /// registration the plan allows is in use, this throws a 429
   /// [NewsdataRateLimitException] carrying the code
   /// `RegistrationLimitExceeded`, which is not retried.
-  Future<NewsdataResponse> websocketRegister({
+  ///
+  /// Replaces the deprecated `websocketRegister`.
+  Future<NewsdataResponse> websocketRegisterNews({
     String? q,
     String? qInTitle,
     String? qInMeta,
@@ -1111,9 +1114,9 @@ class NewsDataApiClient {
     List<String>? dataType,
     List<String>? excludeField,
     String? rawQuery,
-  }) async {
-    final values = validateAndEncode(
-      Endpoint.websocketRegister,
+  }) {
+    return _websocketRegister(
+      Endpoint.websocketRegisterNews,
       {
         'q': q,
         'q_in_title': qInTitle,
@@ -1141,20 +1144,166 @@ class NewsDataApiClient {
         'datatype': dataType,
         'exclude_field': excludeField,
       },
+      rawQuery,
+    );
+  }
+
+  /// Register a real-time WebSocket query for financial-market news.
+  /// POST /2/websocket/register/market.
+  ///
+  /// Needs market access on the plan; without it the server answers 403,
+  /// which throws [NewsdataAuthException]. Takes the [marketV2] filters that
+  /// apply to a standing query, `marketId` included (listing ids such as
+  /// `aapl-us-vy`). There is no `category`, `excludeCategory` or `region`; a
+  /// [rawQuery] carrying `category`, `exclude_category` or `region` throws
+  /// [NewsdataValidationException] before any request. The streamed articles
+  /// have the [marketV2] layout: decoded with [NewsdataResponse.articlesV2]
+  /// they carry `marketId` and `ticker`, and no `category` or `ai.region`.
+  ///
+  /// The new query's id is at `results['registration_id']`. A duplicate
+  /// registration and a full set of registrations throw as for
+  /// [websocketRegisterNews].
+  Future<NewsdataResponse> websocketRegisterMarket({
+    String? q,
+    String? qInTitle,
+    String? qInMeta,
+    List<String>? country,
+    List<String>? excludeCountry,
+    List<String>? language,
+    List<String>? excludeLanguage,
+    List<String>? sourceUrl,
+    List<String>? excludeSourceUrl,
+    String? sourcePriority,
+    String? timezone,
+    bool? content,
+    bool? image,
+    bool? video,
+    bool? removeDuplicate,
+    List<String>? tag,
+    String? sentiment,
+    double? sentimentScore,
+    List<String>? organization,
+    List<String>? marketId,
+    List<String>? creator,
+    List<String>? dataType,
+    List<String>? excludeField,
+    String? rawQuery,
+  }) {
+    return _websocketRegister(
+      Endpoint.websocketRegisterMarket,
+      {
+        'q': q,
+        'q_in_title': qInTitle,
+        'q_in_meta': qInMeta,
+        'country': country,
+        'exclude_country': excludeCountry,
+        'language': language,
+        'exclude_language': excludeLanguage,
+        'source_url': sourceUrl,
+        'exclude_source_url': excludeSourceUrl,
+        'source_priority': sourcePriority,
+        'timezone': timezone,
+        'content': content,
+        'image': image,
+        'video': video,
+        'remove_duplicate': removeDuplicate,
+        'tag': tag,
+        'sentiment': sentiment,
+        'sentiment_score': sentimentScore,
+        'organization': organization,
+        'market_id': marketId,
+        'creator': creator,
+        'datatype': dataType,
+        'exclude_field': excludeField,
+      },
+      rawQuery,
+    );
+  }
+
+  /// Deprecated: use [websocketRegisterNews] (or [websocketRegisterMarket]
+  /// for market news) instead. This method will be removed in a future
+  /// release.
+  ///
+  /// Registers a news query exactly as [websocketRegisterNews] does, with the
+  /// same parameters.
+  @Deprecated('Use websocketRegisterNews instead, or websocketRegisterMarket '
+      'for market news. websocketRegister will be removed in a future release.')
+  Future<NewsdataResponse> websocketRegister({
+    String? q,
+    String? qInTitle,
+    String? qInMeta,
+    List<String>? country,
+    List<String>? excludeCountry,
+    List<String>? category,
+    List<String>? excludeCategory,
+    List<String>? language,
+    List<String>? excludeLanguage,
+    List<String>? sourceUrl,
+    List<String>? excludeSourceUrl,
+    String? sourcePriority,
+    String? timezone,
+    bool? content,
+    bool? image,
+    bool? video,
+    bool? removeDuplicate,
+    List<String>? tag,
+    String? sentiment,
+    double? sentimentScore,
+    List<String>? region,
+    List<String>? organization,
+    List<String>? creator,
+    List<String>? dataType,
+    List<String>? excludeField,
+    String? rawQuery,
+  }) {
+    return websocketRegisterNews(
+      q: q,
+      qInTitle: qInTitle,
+      qInMeta: qInMeta,
+      country: country,
+      excludeCountry: excludeCountry,
+      category: category,
+      excludeCategory: excludeCategory,
+      language: language,
+      excludeLanguage: excludeLanguage,
+      sourceUrl: sourceUrl,
+      excludeSourceUrl: excludeSourceUrl,
+      sourcePriority: sourcePriority,
+      timezone: timezone,
+      content: content,
+      image: image,
+      video: video,
+      removeDuplicate: removeDuplicate,
+      tag: tag,
+      sentiment: sentiment,
+      sentimentScore: sentimentScore,
+      region: region,
+      organization: organization,
+      creator: creator,
+      dataType: dataType,
+      excludeField: excludeField,
       rawQuery: rawQuery,
     );
-    // Added after validation: news_type is the client's to set, and a
-    // rawQuery must stay the only caller parameter.
-    values['news_type'] = wsNewsType;
-    return _request(Endpoint.websocketRegister, values);
+  }
+
+  /// Validates [params] (or [rawQuery]) against the [endpoint] allowlist and
+  /// sends the registration to [endpoint]. Async, so a validation error comes
+  /// back as a failed Future rather than a synchronous throw.
+  Future<NewsdataResponse> _websocketRegister(
+    String endpoint,
+    Map<String, Object?> params,
+    String? rawQuery,
+  ) async {
+    final values = validateAndEncode(endpoint, params, rawQuery: rawQuery);
+    return _request(endpoint, values);
   }
 
   /// List the account's registered real-time queries. GET /2/websocket/fetch.
   ///
   /// `results` is a list with one entry per query, each carrying its
-  /// `registration_id`, the filters it was registered with (`query`), how many
-  /// devices are streaming it now (`active_clients`) and when one last
-  /// connected (`last_used`, UTC).
+  /// `registration_id`, its `stream_type` (`news` or `market`), the filters it
+  /// was registered with (`query`), how many devices are streaming it now
+  /// (`active_clients`) and when one last connected (`last_used`, UTC).
   Future<NewsdataResponse> websocketFetch() =>
       _dispatch(Endpoint.websocketFetch, const {});
 

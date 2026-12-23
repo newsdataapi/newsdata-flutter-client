@@ -40,6 +40,42 @@ const String v2ArticleJson = '''
 }
 ''';
 
+/// One article in the market layout (market endpoints, and the real-time
+/// stream of a market registration): `market_id` and `ticker`, no `category`
+/// and no `ai.region`.
+const String v2MarketArticleJson = '''
+{
+  "id": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+  "title": "Apple shares rise after earnings beat",
+  "meta_description": "Apple reported quarterly revenue above estimates.",
+  "content": "Full article text...",
+  "url": "https://www.example.com/markets/apple-earnings",
+  "published_at": "2026-10-23T20:05:00Z",
+  "fetched_at": "2026-10-23T20:07:10Z",
+  "datatype": "news",
+  "language": "english",
+  "country": ["united states of america"],
+  "keyword": ["earnings"],
+  "creator": ["John Roe"],
+  "market_id": ["aapl-us-vy", "msft-us-vy"],
+  "ticker": ["AAPL", "MSFT"],
+  "duplicate": false,
+  "media": {"image_url": null, "video_url": null},
+  "source": {
+    "name": "Example Markets",
+    "url": "https://www.example.com",
+    "icon_url": "https://www.example.com/icon.png",
+    "priority": 2100
+  },
+  "ai": {
+    "summary": "Apple beat revenue estimates.",
+    "sentiment": {"label": "positive", "score": {"negative": 2.1, "neutral": 10.4, "positive": 87.5}},
+    "tag": ["earnings"],
+    "organization": ["apple"]
+  }
+}
+''';
+
 ArticleV2 parse(String json) =>
     ArticleV2.fromJson(jsonDecode(json) as Map<String, dynamic>);
 
@@ -102,6 +138,22 @@ void main() {
       expect(a.duplicate, isNull);
       expect(a.country, isEmpty);
       expect(a.keyword, isEmpty);
+    });
+
+    test('a market-layout article has marketId and ticker, no category', () {
+      final a = parse(v2MarketArticleJson);
+
+      expect(a.id, '0a1b2c3d4e5f60718293a4b5c6d7e8f9');
+      expect(a.title, 'Apple shares rise after earnings beat');
+      expect(a.marketId, ['aapl-us-vy', 'msft-us-vy']);
+      expect(a.ticker, ['AAPL', 'MSFT']);
+      expect(a.category, isEmpty);
+      expect(a.ai.region, isEmpty);
+      expect(a.ai.summary, 'Apple beat revenue estimates.');
+      expect(a.ai.sentiment.label, 'positive');
+      expect(a.ai.organization, ['apple']);
+      expect(a.source.name, 'Example Markets');
+      expect(a.source.priority, 2100);
     });
 
     test('an unknown field is ignored', () {

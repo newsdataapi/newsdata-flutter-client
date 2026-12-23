@@ -21,13 +21,14 @@ import 'response.dart';
 ///
 /// Registers, lists, and deletes the account's real-time queries and streams
 /// the responses for a registered query. The management calls delegate to the
-/// wrapped [NewsDataApiClient]:
+/// wrapped [NewsDataApiClient]. [websocketRegisterNews] registers a news
+/// query and [websocketRegisterMarket] a financial-market one:
 ///
 /// ```dart
 /// final client = NewsDataApiClient(apiKey: 'YOUR_API_KEY');
 /// final ws = NewsDataApiWebSocket(client);
 ///
-/// final registered = await ws.websocketRegister(q: 'bitcoin');
+/// final registered = await ws.websocketRegisterNews(q: 'bitcoin');
 /// final id = registered.aggregate!['registration_id'] as String;
 ///
 /// await for (final response in ws.stream(id)) {
@@ -100,7 +101,130 @@ class NewsDataApiWebSocket {
 
   // ---- query management -------------------------------------------------
 
-  /// Register a real-time query. See [NewsDataApiClient.websocketRegister].
+  /// Register a real-time news query. See
+  /// [NewsDataApiClient.websocketRegisterNews].
+  Future<NewsdataResponse> websocketRegisterNews({
+    String? q,
+    String? qInTitle,
+    String? qInMeta,
+    List<String>? country,
+    List<String>? excludeCountry,
+    List<String>? category,
+    List<String>? excludeCategory,
+    List<String>? language,
+    List<String>? excludeLanguage,
+    List<String>? sourceUrl,
+    List<String>? excludeSourceUrl,
+    String? sourcePriority,
+    String? timezone,
+    bool? content,
+    bool? image,
+    bool? video,
+    bool? removeDuplicate,
+    List<String>? tag,
+    String? sentiment,
+    double? sentimentScore,
+    List<String>? region,
+    List<String>? organization,
+    List<String>? creator,
+    List<String>? dataType,
+    List<String>? excludeField,
+    String? rawQuery,
+  }) {
+    return _client.websocketRegisterNews(
+      q: q,
+      qInTitle: qInTitle,
+      qInMeta: qInMeta,
+      country: country,
+      excludeCountry: excludeCountry,
+      category: category,
+      excludeCategory: excludeCategory,
+      language: language,
+      excludeLanguage: excludeLanguage,
+      sourceUrl: sourceUrl,
+      excludeSourceUrl: excludeSourceUrl,
+      sourcePriority: sourcePriority,
+      timezone: timezone,
+      content: content,
+      image: image,
+      video: video,
+      removeDuplicate: removeDuplicate,
+      tag: tag,
+      sentiment: sentiment,
+      sentimentScore: sentimentScore,
+      region: region,
+      organization: organization,
+      creator: creator,
+      dataType: dataType,
+      excludeField: excludeField,
+      rawQuery: rawQuery,
+    );
+  }
+
+  /// Register a real-time financial-market news query. See
+  /// [NewsDataApiClient.websocketRegisterMarket].
+  Future<NewsdataResponse> websocketRegisterMarket({
+    String? q,
+    String? qInTitle,
+    String? qInMeta,
+    List<String>? country,
+    List<String>? excludeCountry,
+    List<String>? language,
+    List<String>? excludeLanguage,
+    List<String>? sourceUrl,
+    List<String>? excludeSourceUrl,
+    String? sourcePriority,
+    String? timezone,
+    bool? content,
+    bool? image,
+    bool? video,
+    bool? removeDuplicate,
+    List<String>? tag,
+    String? sentiment,
+    double? sentimentScore,
+    List<String>? organization,
+    List<String>? marketId,
+    List<String>? creator,
+    List<String>? dataType,
+    List<String>? excludeField,
+    String? rawQuery,
+  }) {
+    return _client.websocketRegisterMarket(
+      q: q,
+      qInTitle: qInTitle,
+      qInMeta: qInMeta,
+      country: country,
+      excludeCountry: excludeCountry,
+      language: language,
+      excludeLanguage: excludeLanguage,
+      sourceUrl: sourceUrl,
+      excludeSourceUrl: excludeSourceUrl,
+      sourcePriority: sourcePriority,
+      timezone: timezone,
+      content: content,
+      image: image,
+      video: video,
+      removeDuplicate: removeDuplicate,
+      tag: tag,
+      sentiment: sentiment,
+      sentimentScore: sentimentScore,
+      organization: organization,
+      marketId: marketId,
+      creator: creator,
+      dataType: dataType,
+      excludeField: excludeField,
+      rawQuery: rawQuery,
+    );
+  }
+
+  /// Deprecated: use [websocketRegisterNews] (or [websocketRegisterMarket]
+  /// for market news) instead. This method will be removed in a future
+  /// release.
+  ///
+  /// Registers a news query exactly as [websocketRegisterNews] does, with the
+  /// same parameters.
+  @Deprecated('Use websocketRegisterNews instead, or websocketRegisterMarket '
+      'for market news. websocketRegister will be removed in a future release.')
   Future<NewsdataResponse> websocketRegister({
     String? q,
     String? qInTitle,
@@ -129,7 +253,7 @@ class NewsDataApiWebSocket {
     List<String>? excludeField,
     String? rawQuery,
   }) {
-    return _client.websocketRegister(
+    return _client.websocketRegisterNews(
       q: q,
       qInTitle: qInTitle,
       qInMeta: qInMeta,
@@ -184,7 +308,9 @@ class NewsDataApiWebSocket {
   /// Responses carry `status`, `total_results` and `results` — read through
   /// [NewsdataResponse.status], [NewsdataResponse.totalResults] and
   /// [NewsdataResponse.rawResults] — and their articles use the v2 layout, so
-  /// decode them with [NewsdataResponse.articlesV2].
+  /// decode them with [NewsdataResponse.articlesV2]. A market registration's
+  /// articles use the market layout: they carry `marketId` and `ticker`, and
+  /// no `category` or `ai.region`.
   ///
   /// The connection opens when the stream is listened to. Responses that
   /// arrive while the subscription is paused are buffered.

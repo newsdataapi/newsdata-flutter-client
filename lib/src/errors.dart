@@ -169,8 +169,9 @@ class NewsdataWebSocketException extends NewsdataException {
 }
 
 /// The server rejected the WebSocket connection — bad API key, missing
-/// WebSocket entitlement, unknown `registration_id`, device limit reached, or
-/// exhausted quota. Never retried, regardless of the `reconnect` setting.
+/// WebSocket entitlement (or market access, for a market registration), unknown
+/// `registration_id`, device limit reached, or exhausted quota. Never retried,
+/// regardless of the `reconnect` setting.
 class NewsdataWebSocketAuthException extends NewsdataWebSocketException {
   NewsdataWebSocketAuthException(
     super.message, {
